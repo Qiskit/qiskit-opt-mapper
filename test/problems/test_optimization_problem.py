@@ -1,4 +1,4 @@
-# (C) Copyright IBM 2025, 2026.
+# This code is a Qiskit project.
 #
 # (C) Copyright IBM 2025, 2026.
 #
