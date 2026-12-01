@@ -24,13 +24,14 @@ import qiskit_addon_opt_mapper.optionals as _optionals
 from ..problems.optimization_objective import ObjSense
 
 _NUMBA_MIN_OBJECTIVES = 4
+_MIN_OBJECTIVES_TO_FILTER = 3
 
 
 def hypervolume(
     values: np.ndarray | Sequence[Sequence[float]],
     reference_point: np.ndarray | Sequence[float] | None = None,
     *,
-    sense: str | ObjSense | Sequence[str | ObjSense],
+    sense: str | ObjSense | Sequence[str | ObjSense] | np.ndarray,
     exclude_outside_reference: bool = True,
 ) -> float:
     """Compute the hypervolume of a set of objective values.
@@ -48,12 +49,12 @@ def hypervolume(
     no extra package. For four or more objectives, it uses a compiled version of the same
     algorithm when ``numba`` is installed (``pip install 'qiskit-addon-opt-mapper[numba]'``).
     Without ``numba``, the NumPy implementation is used for any number of objectives, but it is
-    slow for four or more (it can take minutes for five objectives and a few hundred points).
-    Both give the same value.
+    slower for four or more. Both give the same value.
 
     Args:
         values: Objective values of the points, shape ``(n_points, n_objectives)``. Every entry
             must be finite. A set without points, shape ``(0, n_objectives)``, has hypervolume 0.
+            An empty list is not accepted; pass an array of shape ``(0, n_objectives)``.
         reference_point: The worst values you are willing to accept, shape ``(n_objectives,)``,
             in the same units and orientation as ``values``. Every entry must be finite. A point
             only contributes if it is better than the reference point in at least one objective
@@ -117,6 +118,8 @@ def hypervolume(
         raise ValueError("values and reference_point must not contain NaN or infinity.")
 
     signs = _minimization_signs(sense, n_objectives)
+    # Not ``points *= signs``: ``asarray`` does not copy float input, so that would change the
+    # caller's array.
     points = points * signs
     if points.shape[0] == 0:
         return 0.0
@@ -140,6 +143,8 @@ def hypervolume(
         points = points[inside]
     if points.shape[0] == 0:
         return 0.0
+    if n_objectives >= _MIN_OBJECTIVES_TO_FILTER:
+        points = _non_dominated(points)
 
     if n_objectives >= _NUMBA_MIN_OBJECTIVES and _optionals.HAS_NUMBA:
         return _hypervolume_numba(points, reference)
@@ -147,18 +152,38 @@ def hypervolume(
 
 
 def _minimization_signs(
-    sense: str | ObjSense | Sequence[str | ObjSense], n_objectives: int
+    sense: str | ObjSense | Sequence[str | ObjSense] | np.ndarray, n_objectives: int
 ) -> np.ndarray:
     """Return ``+1`` for each minimized objective and ``-1`` for each maximized one."""
-    if isinstance(sense, Sequence) and not isinstance(sense, str):
-        senses = [ObjSense.convert(item) for item in sense]
+    items: str | ObjSense | Sequence[str | ObjSense] = (
+        sense.tolist() if isinstance(sense, np.ndarray) else sense
+    )
+    if isinstance(items, Sequence) and not isinstance(items, str):
+        senses = [ObjSense.convert(item) for item in items]
         if len(senses) != n_objectives:
             raise ValueError(
                 f"sense must have one entry per objective ({n_objectives}), got {len(senses)}."
             )
     else:
-        senses = [ObjSense.convert(sense)] * n_objectives
+        senses = [ObjSense.convert(items)] * n_objectives
     return np.array([item.value for item in senses], dtype=float)
+
+
+def _non_dominated(points: np.ndarray) -> np.ndarray:
+    """Return the points that no other point beats in every objective. Minimization.
+
+    Duplicates are reduced to one. Slicing recurses into sub-problems that contain every point
+    below the current slice, so removing dominated points once up front avoids repeating work on
+    them at every level.
+    """
+    ordered = points[np.lexsort(points.T[::-1])]
+    kept = np.empty_like(ordered)
+    count = 0
+    for point in ordered:
+        if not (kept[:count] <= point).all(axis=1).any():
+            kept[count] = point
+            count += 1
+    return kept[:count]
 
 
 def _hypervolume_numba(points: np.ndarray, reference_point: np.ndarray) -> float:
@@ -169,7 +194,7 @@ def _hypervolume_numba(points: np.ndarray, reference_point: np.ndarray) -> float
 
 
 def _hypervolume_slicing(points: np.ndarray, reference_point: np.ndarray) -> float:
-    """Hypervolume by slicing the last objective. Minimization; every point is inside the reference point.
+    """Hypervolume by slicing the last objective. Minimization; points are inside the reference.
 
     Sort the points by the last objective. Between two consecutive values of that objective,
     the points at or below the lower value cover the same region in the other objectives, so the

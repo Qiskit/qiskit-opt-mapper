@@ -15,5 +15,5 @@ features:
     For two or three objectives, the hypervolume uses a built-in NumPy implementation. For four or
     more objectives, it uses a compiled version of the same algorithm when ``numba`` is installed
     (``pip install 'qiskit-addon-opt-mapper[numba]'``). Without ``numba``, the NumPy
-    implementation is used for any number of objectives, and it is slow for four or more.
+    implementation is used for any number of objectives, and it is slower for four or more.
     ``numba`` is imported on first use only.
