@@ -176,8 +176,8 @@ def _non_dominated(points: np.ndarray) -> np.ndarray:
     below the current slice, so removing dominated points once up front avoids repeating work on
     them at every level.
     """
-    ordered = points[np.lexsort(points.T[::-1])]
-    kept = np.empty_like(ordered)
+    ordered: np.ndarray = points[np.lexsort(points.T[::-1])]
+    kept: np.ndarray = np.empty_like(ordered)
     count = 0
     for point in ordered:
         if not (kept[:count] <= point).all(axis=1).any():
