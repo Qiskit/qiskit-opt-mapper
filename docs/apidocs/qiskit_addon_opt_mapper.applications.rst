@@ -11,8 +11,7 @@ LABS evaluation helpers
 -----------------------
 
 These helpers are available from ``qiskit_addon_opt_mapper.applications.labs``.
-The spelling ``evaluate_LABS`` is also available as a compatibility alias for
-``evaluate_labs``.
+
 
 .. autosummary::
    :toctree: ../stubs/
