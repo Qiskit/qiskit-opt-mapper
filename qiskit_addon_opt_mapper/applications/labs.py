@@ -245,6 +245,12 @@ def labs_statistics(num_spins: int) -> dict[int, int]:
     """
     width = _positive_integer(num_spins, "num_spins")
     histogram: defaultdict[int, int] = defaultdict(int)
+    if width > 20:
+        warnings.warn(
+            f"Enumerating all 2^{width} LABS sequences may take a long time.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     for state in range(1 << width):
         spins = [1 - 2 * ((state >> index) & 1) for index in range(width)]
         histogram[evaluate_labs(spins)] += 1
