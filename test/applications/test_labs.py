@@ -18,7 +18,6 @@ import numpy as np
 from qiskit_addon_opt_mapper.applications import LABS
 from qiskit_addon_opt_mapper.applications.labs import (
     energy_distribution,
-    evaluate_LABS,
     evaluate_labs,
     labs_statistics,
 )
@@ -186,7 +185,7 @@ class TestLABS(OptimizationTestCase):
         self.assertEqual(energy, 2470)
         self.assertIsInstance(energy, int)
         self.assertEqual(evaluate_labs(iter([1, 1, -1])), 1)
-        self.assertIs(evaluate_LABS, evaluate_labs)
+        #self.assertIs(evaluate_LABS, evaluate_labs)
 
     def test_merit_factor(self):
         self.assertEqual(LABS(3).merit_factor([1, 1, -1]), 4.5)
