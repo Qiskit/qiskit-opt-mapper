@@ -290,6 +290,7 @@ def energy_distribution(
         if count < 0:
             raise ValueError("Sample counts must be nonnegative.")
         if isinstance(state, str):
+            has_spaces = " " in state
             bits = state.replace(" ", "")
             if not bits or set(bits) - {"0", "1"}:
                 raise ValueError(f"Invalid bit string: {state!r}.")
@@ -297,6 +298,12 @@ def energy_distribution(
                 width = len(bits)
             if len(bits) != width:
                 raise ValueError(f"Expected bit strings of width {width}.")
+            if has_spaces and (num_spins is None or len(bits) != num_spins):
+                raise ValueError(
+                    f"Bit string {state!r} contains spaces and looks like "
+                    "multiple registers; pass a matching num_spins if spaces "
+                    "are intentional."
+                )
             spins = [1 - 2 * int(bit) for bit in reversed(bits)]
         elif isinstance(state, Integral) and not isinstance(state, bool | np.bool_):
             if num_spins is None:
@@ -314,4 +321,4 @@ def energy_distribution(
 
 
 # Compatibility with the original research script's function spelling.
-evaluate_LABS = evaluate_labs
+#evaluate_LABS = evaluate_labs
