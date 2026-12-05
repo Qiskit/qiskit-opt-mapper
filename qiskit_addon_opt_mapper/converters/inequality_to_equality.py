@@ -1,6 +1,6 @@
 # This code is a Qiskit project.
 #
-# (C) Copyright IBM 2025.
+# (C) Copyright IBM 2025, 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
 # obtain a copy of this license in the LICENSE.txt file in the root directory
@@ -21,7 +21,6 @@ from ..exceptions import OptimizationError
 from ..problems.constraint import Constraint
 from ..problems.higher_order_constraint import HigherOrderConstraint
 from ..problems.linear_constraint import LinearConstraint
-from ..problems.optimization_objective import OptimizationObjective
 from ..problems.optimization_problem import OptimizationProblem
 from ..problems.quadratic_constraint import QuadraticConstraint
 from ..problems.variable import Variable
@@ -123,7 +122,7 @@ class InequalityToEquality(OptimizationProblemConverter):
             if lin_const.sense == Constraint.Sense.EQ:
                 new_linear_constraints.append(
                     (
-                        lin_const.linear.coefficients,
+                        lin_const.linear.to_dict(use_name=True),
                         lin_const.sense,
                         lin_const.rhs,
                         lin_const.name,
@@ -143,8 +142,8 @@ class InequalityToEquality(OptimizationProblemConverter):
             if quad_const.sense == Constraint.Sense.EQ:
                 new_quadratic_constraints.append(
                     (
-                        quad_const.linear.coefficients,
-                        quad_const.quadratic.coefficients,
+                        quad_const.linear.to_dict(use_name=True),
+                        quad_const.quadratic.to_dict(use_name=True),
                         quad_const.sense,
                         quad_const.rhs,
                         quad_const.name,
@@ -166,9 +165,12 @@ class InequalityToEquality(OptimizationProblemConverter):
             if ho_const.sense == Constraint.Sense.EQ:
                 new_higher_order_constraints.append(
                     (
-                        ho_const.linear.coefficients,
-                        ho_const.quadratic.coefficients,
-                        {degree: ho.to_dict() for degree, ho in ho_const.higher_order.items()},
+                        ho_const.linear.to_dict(use_name=True),
+                        ho_const.quadratic.to_dict(use_name=True),
+                        {
+                            degree: ho.to_dict(use_name=True)
+                            for degree, ho in ho_const.higher_order.items()
+                        },
                         ho_const.sense,
                         ho_const.rhs,
                         ho_const.name,
@@ -194,10 +196,14 @@ class InequalityToEquality(OptimizationProblemConverter):
             for degree, expr in self._src.objective.higher_order.items()
         }
 
-        if self._src.objective.sense == OptimizationObjective.Sense.MINIMIZE:
-            self._dst.minimize(constant, linear, quadratic, ho)  # type: ignore
-        else:
-            self._dst.maximize(constant, linear, quadratic, ho)  # type: ignore
+        self._dst._append_or_set_objective_from_parts(
+            self._src.objective.sense,
+            constant=constant,
+            linear=linear,
+            quadratic=quadratic,
+            higher_order=ho,  # type: ignore[arg-type]
+            name=self._src.objective.name,
+        )
 
         # Add linear constraints
         for lin_const_args in new_linear_constraints:
