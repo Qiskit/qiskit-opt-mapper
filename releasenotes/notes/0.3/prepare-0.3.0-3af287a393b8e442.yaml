@@ -1,0 +1,7 @@
+---
+prelude: |
+  This is the first release under the package's new name, ``qiskit-opt-mapper``,
+  previously ``qiskit-addon-opt-mapper``. Imports change from
+  ``qiskit_addon_opt_mapper`` to ``qiskit_opt_mapper``. Version 0.2.0 is the
+  final release under the old name; it was skipped here so that each version
+  number refers to exactly one package.
