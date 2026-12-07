@@ -34,11 +34,11 @@ Note: If you are using Windows, use the following commands in PowerShell:
 Option 1: Install from PyPI
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The most straightforward way to install the ``qiskit-addon-opt-mapper`` package is via ``PyPI``.
+The most straightforward way to install the ``qiskit-opt-mapper`` package is via ``PyPI``.
 
 .. code:: sh
 
-    pip install 'qiskit-addon-opt-mapper'
+    pip install 'qiskit-opt-mapper'
 
 
 .. _Option 2:
@@ -48,20 +48,20 @@ Option 2: Install from source
 
 To develop in the repository or run the notebooks locally, install from source.
 
-The first step is to clone the ``qiskit-addon-opt-mapper`` repository.
+The first step is to clone the ``qiskit-opt-mapper`` repository.
 
 .. code:: sh
 
-    git clone git@github.com:Qiskit/qiskit-addon-opt-mapper.git
+    git clone git@github.com:Qiskit/qiskit-opt-mapper.git
 
 Next, upgrade ``pip`` and enter the repository.
 
 .. code:: sh
 
     pip install --upgrade pip
-    cd qiskit-addon-opt-mapper
+    cd qiskit-opt-mapper
 
-The next step is to install ``qiskit-addon-opt-mapper`` to the virtual environment. If you plan on running the notebooks, install the
+The next step is to install ``qiskit-opt-mapper`` to the virtual environment. If you plan on running the notebooks, install the
 notebook dependencies in order to run all the visualizations in the notebooks. If you plan on developing in the repository, you
 should also install the ``dev`` dependencies.
 

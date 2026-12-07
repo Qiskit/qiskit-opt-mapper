@@ -313,7 +313,7 @@ class SolverResult:
 
 
 class OptimizationSolver(ABC):
-    """An abstract class for optimization solvers in the qiskit addon opt mapper."""
+    """An abstract class for optimization solvers in the qiskit-opt-mapper package."""
 
     _MIN_PROBABILITY = 1e-6
 

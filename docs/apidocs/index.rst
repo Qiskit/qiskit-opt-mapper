@@ -1,5 +1,5 @@
 ******************************************
-``qiskit-addon-opt-mapper`` API reference
+``qiskit-opt-mapper`` API reference
 ******************************************
 
 .. toctree::

@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "qiskit-opt-mapper"
 version = "0.2.0"
 readme = "README.md"
-description = "An addon for optimization problem modeling, providing various utilities and enhancements."
+description = "A package for optimization problem modeling, providing various utilities and enhancements."
 
 license = "Apache-2.0"
 license-files = ["LICENSE.txt"]

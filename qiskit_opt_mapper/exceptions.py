@@ -10,11 +10,11 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""Optimization Add-on Exception."""
+"""Qiskit Opt Mapper exceptions."""
 
 
 class OptimizationError(Exception):
-    """Class for errors returned by Optimization Add-on."""
+    """Class for errors returned by the Qiskit Opt Mapper package."""
 
     pass
 

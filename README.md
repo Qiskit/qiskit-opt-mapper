@@ -1,4 +1,4 @@
-# Qiskit addon: optimization modeling
+# Qiskit Opt Mapper: optimization modeling
 
 ### Table of contents
 
@@ -15,9 +15,7 @@
 
 ### About
 
-[Qiskit addons](https://quantum.cloud.ibm.com/docs/guides/addons) are a collection of modular tools for building utility-scale workloads powered by Qiskit.
-
-This package contains the Qiskit addon for optimization modeling.
+This package provides optimization modeling tools for Qiskit.
 Quantum computers have the potential to solve combinatorial optimization problems [1].
 These optimization problems can be formulated in an abstract model and then converted into a representation that a quantum computer can understand, for instance a Hamiltonian operator.
 
@@ -36,7 +34,7 @@ Typically, this implies creating a Hamiltonian operator whose ground state corre
 
 ### Documentation
 
-All documentation is available at [https://qiskit.github.io/qiskit-addon-opt-mapper](https://qiskit.github.io/qiskit-addon-opt-mapper)
+All documentation is available at [https://qiskit.github.io/qiskit-opt-mapper](https://qiskit.github.io/qiskit-opt-mapper)
 
 ----------------------------------------------------------------------------------------------------
 
@@ -45,7 +43,7 @@ All documentation is available at [https://qiskit.github.io/qiskit-addon-opt-map
 We encourage installing this package via `pip`, when possible:
 
 ```bash
-pip install qiskit-addon-opt-mapper
+pip install qiskit-opt-mapper
 ```
 
 For more installation information refer to these [installation instructions](docs/install.rst).
@@ -54,7 +52,7 @@ For more installation information refer to these [installation instructions](doc
 
 ### Computational requirements
 
-The most computationally expensive part of the addon is the computation of the objective function for large combinatorial optimization problems.
+The most computationally expensive part of the package is the computation of the objective function for large combinatorial optimization problems.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -66,19 +64,19 @@ We may occasionally make breaking changes in order to improve the user experienc
 When possible, we will keep old interfaces and mark them as deprecated, as long as they can co-exist with the
 new ones.
 Each substantial improvement, breaking change, or deprecation will be documented in the
-[release notes](https://qiskit.github.io/qiskit-addon-opt-mapper/release-notes.html).
+[release notes](https://qiskit.github.io/qiskit-opt-mapper/release-notes.html).
 
 ----------------------------------------------------------------------------------------------------
 
 ### Contributing
 
-The source code is available [on GitHub](https://github.com/Qiskit/qiskit-addon-opt-mapper).
+The source code is available [on GitHub](https://github.com/Qiskit/qiskit-opt-mapper).
 
-The developer guide is located at [CONTRIBUTING.md](https://github.com/Qiskit/qiskit-addon-opt-mapper/blob/main/CONTRIBUTING.md)
+The developer guide is located at [CONTRIBUTING.md](https://github.com/Qiskit/qiskit-opt-mapper/blob/main/CONTRIBUTING.md)
 in the root of this project's repository.
 By participating, you are expected to uphold Qiskit's [code of conduct](https://github.com/Qiskit/qiskit/blob/main/CODE_OF_CONDUCT.md).
 
-We use [GitHub issues](https://github.com/Qiskit/qiskit-addon-opt-mapper/issues/new/choose) for tracking requests and bugs.
+We use [GitHub issues](https://github.com/Qiskit/qiskit-opt-mapper/issues/new/choose) for tracking requests and bugs.
 
 ----------------------------------------------------------------------------------------------------
 

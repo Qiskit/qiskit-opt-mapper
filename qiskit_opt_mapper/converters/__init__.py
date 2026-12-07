@@ -10,7 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""Converters module for Optimization add-on.
+"""Converters module for the Qiskit Opt Mapper package.
 
 Optimization converters (:mod:`qiskit_opt_mapper.converters`).
 ======================================================================

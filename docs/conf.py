@@ -20,10 +20,10 @@ from importlib.metadata import version as metadata_version
 # be documented.
 sys.path.insert(0, os.path.abspath(".."))
 
-project = "Qiskit addon, optimization mapper"
-project_copyright = "2025, Qiskit addons team"
+project = "Qiskit Opt Mapper"
+project_copyright = "2025, Qiskit opt-mapper team"
 description = "Quantum optimization modeling package for Qiskit"
-author = "Qiskit addons team"
+author = "Qiskit opt-mapper team"
 language = "en"
 release = metadata_version("qiskit-opt-mapper")
 
@@ -198,4 +198,4 @@ def linkcode_resolve(domain, info):
     else:
         ending_lineno = lineno + len(source) - 1
         linespec = f"#L{lineno}-L{ending_lineno}"
-    return f"https://github.com/Qiskit/qiskit-addon-opt-mapper/tree/{GITHUB_BRANCH}/qiskit_opt_mapper/{file_name}{linespec}"
+    return f"https://github.com/Qiskit/qiskit-opt-mapper/tree/{GITHUB_BRANCH}/qiskit_opt_mapper/{file_name}{linespec}"

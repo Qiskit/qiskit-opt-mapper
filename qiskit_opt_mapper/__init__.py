@@ -10,11 +10,11 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""Optimization Add-on module for Qiskit.
+"""Qiskit Opt Mapper, an optimization modeling package for Qiskit.
 
-===========================================================
-Optimization Add-on module (:mod:`qiskit_opt_mapper`)
-===========================================================
+=============================================
+Qiskit Opt Mapper (:mod:`qiskit_opt_mapper`)
+=============================================
 """
 
 from .exceptions import AlgorithmError, OptimizationError

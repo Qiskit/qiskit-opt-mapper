@@ -10,7 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""The Gurobi solver wrapped to be used within the addon."""
+"""The Gurobi solver wrapped to be used within this package."""
 
 import qiskit_opt_mapper.optionals as _optionals
 

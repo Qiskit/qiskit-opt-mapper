@@ -10,7 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""The CPLEX solver wrapped to be used within the qiskit addon."""
+"""The CPLEX solver wrapped to be used within this package."""
 
 from typing import Any
 from warnings import warn

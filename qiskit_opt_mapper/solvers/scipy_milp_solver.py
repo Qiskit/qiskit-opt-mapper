@@ -10,7 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""The SciPy MILP solver wrapped to be used within the addon."""
+"""The SciPy MILP solver wrapped to be used within this package."""
 
 from warnings import warn
 
