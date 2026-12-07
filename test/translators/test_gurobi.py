@@ -17,10 +17,10 @@ import unittest.mock
 from os import path
 from tempfile import TemporaryDirectory
 
-import qiskit_addon_opt_mapper.optionals as _optionals
-from qiskit_addon_opt_mapper.exceptions import OptimizationError
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationProblem
-from qiskit_addon_opt_mapper.translators.gurobipy import from_gurobipy, to_gurobipy
+import qiskit_opt_mapper.optionals as _optionals
+from qiskit_opt_mapper.exceptions import OptimizationError
+from qiskit_opt_mapper.problems import Constraint, OptimizationProblem
+from qiskit_opt_mapper.translators.gurobipy import from_gurobipy, to_gurobipy
 
 from ..optimization_test_case import OptimizationTestCase
 

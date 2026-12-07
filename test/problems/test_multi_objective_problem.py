@@ -16,14 +16,14 @@ import warnings
 import numpy as np
 import pytest
 from qiskit.quantum_info import SparsePauliOp
-from qiskit_addon_opt_mapper import (
+from qiskit_opt_mapper import (
     BaseOptimizationProblem,
     MultiObjectiveProblem,
     OptimizationError,
     OptimizationProblem,
 )
-from qiskit_addon_opt_mapper.problems import ObjSense, OptimizationObjective
-from qiskit_addon_opt_mapper.translators import to_isings
+from qiskit_opt_mapper.problems import ObjSense, OptimizationObjective
+from qiskit_opt_mapper.translators import to_isings
 
 
 @pytest.fixture(name="problem")

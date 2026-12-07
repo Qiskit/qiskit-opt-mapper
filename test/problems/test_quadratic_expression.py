@@ -14,9 +14,9 @@
 
 import numpy as np
 import pytest
-from qiskit_addon_opt_mapper.exceptions import OptimizationError
-from qiskit_addon_opt_mapper.infinity import INFINITY
-from qiskit_addon_opt_mapper.problems import OptimizationProblem, QuadraticExpression
+from qiskit_opt_mapper.exceptions import OptimizationError
+from qiskit_opt_mapper.infinity import INFINITY
+from qiskit_opt_mapper.problems import OptimizationProblem, QuadraticExpression
 from scipy.sparse import (
     csc_matrix,
     csr_matrix,

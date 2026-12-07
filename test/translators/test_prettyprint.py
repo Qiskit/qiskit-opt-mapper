@@ -13,9 +13,9 @@
 """Test prettyprint"""
 
 import pytest
-from qiskit_addon_opt_mapper.exceptions import OptimizationError
-from qiskit_addon_opt_mapper.problems import MultiObjectiveProblem, OptimizationProblem
-from qiskit_addon_opt_mapper.translators.prettyprint import expr2str, prettyprint
+from qiskit_opt_mapper.exceptions import OptimizationError
+from qiskit_opt_mapper.problems import MultiObjectiveProblem, OptimizationProblem
+from qiskit_opt_mapper.translators.prettyprint import expr2str, prettyprint
 
 from ..optimization_test_case import OptimizationTestCase
 

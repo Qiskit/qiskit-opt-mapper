@@ -25,7 +25,7 @@ project_copyright = "2025, Qiskit addons team"
 description = "Quantum optimization modeling package for Qiskit"
 author = "Qiskit addons team"
 language = "en"
-release = metadata_version("qiskit-addon-opt-mapper")
+release = metadata_version("qiskit-opt-mapper")
 
 html_theme = "qiskit-ecosystem"
 
@@ -97,7 +97,7 @@ nbsphinx_execute = "never"
 
 add_module_names = False
 
-modindex_common_prefix = ["qiskit_addon_opt_mapper."]
+modindex_common_prefix = ["qiskit_opt_mapper."]
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
@@ -116,8 +116,8 @@ plot_html_show_source_link = False
 _inlined_apis = []
 
 redirects = {
-    "apidocs/qiskit_addon_opt_mapper": "./index.html",
-    "apidocs/qiskit_addon_opt_mapper.transpiler": "./index.html",
+    "apidocs/qiskit_opt_mapper": "./index.html",
+    "apidocs/qiskit_opt_mapper.transpiler": "./index.html",
     **{
         f"stubs/{module}.{name}": f"../apidocs/{module}.html#{module}.{name}"
         for module, name in _inlined_apis
@@ -162,7 +162,7 @@ def linkcode_resolve(domain, info):
 
     module_name = info["module"]
     module = sys.modules.get(module_name)
-    if module is None or "qiskit_addon_opt_mapper" not in module_name:
+    if module is None or "qiskit_opt_mapper" not in module_name:
         return None
 
     def is_valid_code_object(obj):
@@ -187,9 +187,9 @@ def linkcode_resolve(domain, info):
         full_file_name = inspect.getsourcefile(obj)
     except TypeError:
         return None
-    if full_file_name is None or "/qiskit_addon_opt_mapper/" not in full_file_name:
+    if full_file_name is None or "/qiskit_opt_mapper/" not in full_file_name:
         return None
-    file_name = full_file_name.split("/qiskit_addon_opt_mapper/")[-1]
+    file_name = full_file_name.split("/qiskit_opt_mapper/")[-1]
 
     try:
         source, lineno = inspect.getsourcelines(obj)
@@ -198,4 +198,4 @@ def linkcode_resolve(domain, info):
     else:
         ending_lineno = lineno + len(source) - 1
         linespec = f"#L{lineno}-L{ending_lineno}"
-    return f"https://github.com/Qiskit/qiskit-addon-opt-mapper/tree/{GITHUB_BRANCH}/qiskit_addon_opt_mapper/{file_name}{linespec}"
+    return f"https://github.com/Qiskit/qiskit-addon-opt-mapper/tree/{GITHUB_BRANCH}/qiskit_opt_mapper/{file_name}{linespec}"

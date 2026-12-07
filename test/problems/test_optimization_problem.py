@@ -18,8 +18,8 @@ import numpy as np
 import pytest
 
 # from docplex.mp.model import DOcplexException
-from qiskit_addon_opt_mapper import INFINITY, OptimizationError, OptimizationProblem
-from qiskit_addon_opt_mapper.problems import (
+from qiskit_opt_mapper import INFINITY, OptimizationError, OptimizationProblem
+from qiskit_opt_mapper.problems import (
     Constraint,
     ObjSense,
     OptimizationObjective,

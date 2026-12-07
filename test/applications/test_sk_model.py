@@ -14,9 +14,9 @@
 
 import networkx as nx
 import numpy as np
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.sk_model import SKModel
-from qiskit_addon_opt_mapper.problems import OptimizationObjective, VarType
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.sk_model import SKModel
+from qiskit_opt_mapper.problems import OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 

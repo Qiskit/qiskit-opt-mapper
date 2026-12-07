@@ -14,8 +14,8 @@
 import warnings
 
 import pytest
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.converters import (
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.converters import (
     BinaryToLinearBinary,
     BinaryToSpin,
     EqualityToPenalty,
@@ -28,7 +28,7 @@ from qiskit_addon_opt_mapper.converters import (
     OptimizationProblemToQubo,
     SpinToBinary,
 )
-from qiskit_addon_opt_mapper.converters.optimization_problem_converter import (
+from qiskit_opt_mapper.converters.optimization_problem_converter import (
     OptimizationProblemConverter,
 )
 

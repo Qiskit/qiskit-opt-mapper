@@ -16,10 +16,10 @@ import unittest
 
 import networkx as nx
 import numpy as np
-import qiskit_addon_opt_mapper.optionals as _optionals
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.max_cut import Maxcut
-from qiskit_addon_opt_mapper.problems import OptimizationObjective, VarType
+import qiskit_opt_mapper.optionals as _optionals
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.max_cut import Maxcut
+from qiskit_opt_mapper.problems import OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 

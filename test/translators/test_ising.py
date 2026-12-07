@@ -15,11 +15,11 @@
 import numpy as np
 import pytest
 from qiskit.quantum_info import SparsePauliOp
-from qiskit_addon_opt_mapper import MultiObjectiveProblem, OptimizationError, OptimizationProblem
-from qiskit_addon_opt_mapper.converters import EqualityToPenalty
-from qiskit_addon_opt_mapper.problems import Constraint, ObjSense, OptimizationObjective
-from qiskit_addon_opt_mapper.translators import to_ising, to_isings
-from qiskit_addon_opt_mapper.translators.ising import _objective_to_ising
+from qiskit_opt_mapper import MultiObjectiveProblem, OptimizationError, OptimizationProblem
+from qiskit_opt_mapper.converters import EqualityToPenalty
+from qiskit_opt_mapper.problems import Constraint, ObjSense, OptimizationObjective
+from qiskit_opt_mapper.translators import to_ising, to_isings
+from qiskit_opt_mapper.translators.ising import _objective_to_ising
 
 from ..optimization_test_case import OptimizationTestCase
 

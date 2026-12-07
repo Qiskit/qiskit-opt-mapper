@@ -14,9 +14,9 @@
 
 import networkx as nx
 import numpy as np
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.graph_partition import GraphPartition
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationObjective, VarType
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.graph_partition import GraphPartition
+from qiskit_opt_mapper.problems import Constraint, OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 

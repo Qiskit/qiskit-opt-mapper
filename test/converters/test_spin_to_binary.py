@@ -12,11 +12,11 @@
 
 """Test SpinToBinary Converters"""
 
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.converters import (
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.converters import (
     SpinToBinary,
 )
-from qiskit_addon_opt_mapper.problems import Constraint, Variable
+from qiskit_opt_mapper.problems import Constraint, Variable
 
 from ..optimization_test_case import OptimizationTestCase
 

@@ -14,8 +14,8 @@
 
 import numpy as np
 import pytest
-from qiskit_addon_opt_mapper.exceptions import OptimizationError
-from qiskit_addon_opt_mapper.problems import LinearExpression, OptimizationProblem, Representation
+from qiskit_opt_mapper.exceptions import OptimizationError
+from qiskit_opt_mapper.problems import LinearExpression, OptimizationProblem, Representation
 from scipy.sparse import coo_array, csr_array, dok_array
 
 REPRESENTATION_TO_TYPE = {
@@ -232,7 +232,7 @@ def test_bounds_computation():
 
 
 def test_bounds_raises_for_unbounded_variable():
-    from qiskit_addon_opt_mapper.infinity import INFINITY
+    from qiskit_opt_mapper.infinity import INFINITY
 
     op = OptimizationProblem()
     op.continuous_var(name="x0", lowerbound=-INFINITY, upperbound=INFINITY)
