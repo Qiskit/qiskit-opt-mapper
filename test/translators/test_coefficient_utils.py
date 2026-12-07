@@ -14,7 +14,7 @@
 
 import numpy as np
 import pytest
-from qiskit_addon_opt_mapper.translators._coefficient_utils import is_zero_coefficients
+from qiskit_opt_mapper.translators._coefficient_utils import is_zero_coefficients
 from scipy.sparse import dok_array
 
 

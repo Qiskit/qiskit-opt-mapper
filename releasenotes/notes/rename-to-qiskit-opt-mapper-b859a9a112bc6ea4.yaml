@@ -1,0 +1,6 @@
+---
+upgrade:
+  - |
+    This package has been renamed from ``qiskit-addon-opt-mapper`` to ``qiskit-opt-mapper``.
+    Imports change from ``qiskit_opt_mapper`` to ``qiskit_opt_mapper``; submodule paths
+    are otherwise unchanged.

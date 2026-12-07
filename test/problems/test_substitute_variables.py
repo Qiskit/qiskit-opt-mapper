@@ -12,8 +12,8 @@
 """Tests for objective-name handling in ``substitute_variables``."""
 
 import pytest
-from qiskit_addon_opt_mapper import MultiObjectiveProblem, OptimizationProblem
-from qiskit_addon_opt_mapper.problems import ObjSense
+from qiskit_opt_mapper import MultiObjectiveProblem, OptimizationProblem
+from qiskit_opt_mapper.problems import ObjSense
 
 
 @pytest.fixture(name="named_problem", params=["minimize", "maximize"])

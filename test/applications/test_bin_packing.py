@@ -14,10 +14,10 @@
 import unittest
 
 import numpy as np
-import qiskit_addon_opt_mapper.optionals as _optionals
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.bin_packing import BinPacking
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationObjective, VarType
+import qiskit_opt_mapper.optionals as _optionals
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.bin_packing import BinPacking
+from qiskit_opt_mapper.problems import Constraint, OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 

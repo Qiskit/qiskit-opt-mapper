@@ -14,13 +14,13 @@
 from collections.abc import Iterator
 
 import pytest
-from qiskit_addon_opt_mapper import MultiObjectiveProblem, OptimizationError, OptimizationProblem
-from qiskit_addon_opt_mapper.problems import (
+from qiskit_opt_mapper import MultiObjectiveProblem, OptimizationError, OptimizationProblem
+from qiskit_opt_mapper.problems import (
     ObjSense,
     OptimizationObjective,
     OptimizationProblemElement,
 )
-from qiskit_addon_opt_mapper.problems.base_optimization_problem import BaseOptimizationProblem
+from qiskit_opt_mapper.problems.base_optimization_problem import BaseOptimizationProblem
 
 
 class _MissingHooks(BaseOptimizationProblem):
