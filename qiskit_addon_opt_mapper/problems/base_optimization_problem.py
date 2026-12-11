@@ -1336,7 +1336,7 @@ class BaseOptimizationProblem(ABC):
             + cast(list[Constraint], self._higher_order_constraints)
         )
         for constraint in all_constraints:
-            lhs = constraint.evaluate(x)
+            lhs = cast(float, constraint.evaluate(x))
             if (
                 (
                     constraint.sense == ConstraintSense.LE
