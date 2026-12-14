@@ -20,6 +20,10 @@ This workflow first installs the minimum supported tox version (the `minversion`
 
 Under the hood, this workflow uses a regular expression to change each `>=` and `~=` specifier in the dependencies to instead be `==`, as pip [does not support](https://github.com/pypa/pip/issues/8085) resolving the minimum versions of packages directly.  Unfortunately, this means that the workflow will only install the minimum version of a package if it is _explicitly_ listed in one of the requirements files with a minimum version.  For instance, if the only listed dependency is `qiskit>=1.0`, this workflow will install `qiskit==1.0` along with the latest version of each transitive dependency, such as `rustworkx`.
 
+## Numba tests (`test_numba.yml`)
+
+This workflow runs `tox -e numba`, which installs the `numba` extra and runs the tests under `test/metrics`, including the compiled hypervolume path.  `numba` is deliberately not part of the `dynamic` extra: it pins `numpy` and `llvmlite` tightly, and including it in the other test environments would stop them from resolving to the newest NumPy.  It runs for all code changes and once per day.
+
 ## Code coverage (`coverage.yml`)
 
 This workflow tests the [coverage environment](/tests/#coverage-environment) on a single version of Python by installing tox and running `tox -e coverage`.

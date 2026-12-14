@@ -45,7 +45,7 @@ gurobi = ["gurobipy"]
 numba = ["numba>=0.61.2"]
 
 dynamic = [
-    "qiskit-addon-opt-mapper[cplex,cvx,matplotlib,gurobi,numba]",
+    "qiskit-addon-opt-mapper[cplex,cvx,matplotlib,gurobi]",
 ]
 dev = [
     "qiskit-addon-opt-mapper[test,doctest,nbtest,lint,docs]",
