@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 
 import qiskit_addon_opt_mapper.optionals as _optionals
 from qiskit_addon_opt_mapper.exceptions import OptimizationError
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationProblem
+from qiskit_addon_opt_mapper.problems import Constraint, OptimizationProblem, Representation
 from qiskit_addon_opt_mapper.translators.gurobipy import from_gurobipy, to_gurobipy
 
 from ..optimization_test_case import OptimizationTestCase
@@ -135,6 +135,54 @@ class TestGurobiTranslator(OptimizationTestCase):
             self.assertRaises(OptimizationError),
         ):
             _ = from_gurobipy(mod)
+
+    @unittest.skipIf(not _optionals.HAS_GUROBIPY, "Gurobi not available.")
+    def test_to_gurobipy_dense_round_trip_empty_terms(self):
+        """to_gurobipy() handles a problem whose linear/quadratic terms are all-zero and
+        explicitly stored with the DENSE representation (no AttributeError on .nnz). The
+        quadratic default would pick a sparse representation for empty terms, so DENSE is
+        requested explicitly. The all-zero, rhs == 0 constraints are intentionally dropped by
+        to_gurobipy (see test_all_zero_constraints_with_rhs_zero_are_skipped), so they do not
+        survive the round trip."""
+        q_p = OptimizationProblem("test")
+        q_p.binary_var(name="x")
+        q_p.binary_var(name="y")
+        q_p.minimize(linear={}, quadratic={}, quadratic_representation=Representation.DENSE)
+        q_p.linear_constraint(linear={}, sense="<=", rhs=0.0)
+        q_p.quadratic_constraint(
+            linear={},
+            quadratic={},
+            sense="<=",
+            rhs=0.0,
+            quadratic_representation=Representation.DENSE,
+        )
+        self.assertEqual(q_p.objective.linear.representation, Representation.DENSE)
+        self.assertEqual(q_p.objective.quadratic.representation, Representation.DENSE)
+        self.assertEqual(q_p.linear_constraints[0].linear.representation, Representation.DENSE)
+        self.assertEqual(q_p.quadratic_constraints[0].linear.representation, Representation.DENSE)
+        self.assertEqual(
+            q_p.quadratic_constraints[0].quadratic.representation, Representation.DENSE
+        )
+
+        q_p2 = from_gurobipy(to_gurobipy(q_p))
+        self.assertEqual([v.name for v in q_p2.variables], [v.name for v in q_p.variables])
+        self.assertEqual(q_p2.objective.constant, q_p.objective.constant)
+        self.assertEqual(len(q_p2.linear_constraints), 0)
+        self.assertEqual(len(q_p2.quadratic_constraints), 0)
+
+    @unittest.skipIf(not _optionals.HAS_GUROBIPY, "Gurobi not available.")
+    def test_to_gurobipy_dense_default_round_trip_nonempty_terms(self):
+        """to_gurobipy() round-trips a problem with non-zero linear/quadratic terms stored with
+        the DENSE-by-default representation."""
+        q_p = OptimizationProblem("test")
+        q_p.binary_var(name="x")
+        q_p.integer_var(name="y", lowerbound=-2, upperbound=4)
+        q_p.minimize(linear={"x": 1, "y": 2}, quadratic={("x", "y"): -1})
+        q_p.linear_constraint(linear={"x": 2, "y": -1}, sense="==", rhs=1.0)
+        q_p.quadratic_constraint(linear={"x": 2}, quadratic={("x", "y"): 3}, sense="<=", rhs=1.0)
+
+        q_p2 = from_gurobipy(to_gurobipy(q_p))
+        self.assertEqual(q_p.prettyprint(), q_p2.prettyprint())
 
 
 if __name__ == "__main__":
