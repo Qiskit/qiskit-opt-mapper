@@ -71,7 +71,9 @@ class LinearConstraint(Constraint):
         Args:
             linear: The linear coefficients of the left-hand-side.
         """
-        self._linear = LinearExpression(self.optimization_problem, linear)
+        self._linear = LinearExpression(
+            self.optimization_problem, linear, representation=self._linear.representation
+        )
 
     def evaluate(self, x: ndarray | list | dict[int | str, float]) -> float:
         """Evaluate the left-hand-side of the constraint.

@@ -14,6 +14,11 @@ features:
     and the constructors of
     :class:`~qiskit_addon_opt_mapper.problems.OptimizationObjective` and
     :class:`~qiskit_addon_opt_mapper.problems.HigherOrderConstraint`.
+    The chosen representation is kept when a constraint's ``linear`` or ``quadratic``
+    part is later reassigned through its setter. If ``quadratic_representation`` is not
+    given, the default of
+    :class:`~qiskit_addon_opt_mapper.problems.QuadraticExpression` applies, which stores
+    an empty quadratic part sparsely.
 fixes:
   - |
     :attr:`~qiskit_addon_opt_mapper.problems.OptimizationObjective.linear` and

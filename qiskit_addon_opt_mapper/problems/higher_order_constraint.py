@@ -102,7 +102,9 @@ class HigherOrderConstraint(Constraint):
         Args:
             linear: The linear coefficients of the left-hand-side.
         """
-        self._linear = LinearExpression(self.optimization_problem, linear)
+        self._linear = LinearExpression(
+            self.optimization_problem, linear, representation=self._linear.representation
+        )
 
     @property
     def quadratic(self) -> QuadraticExpression:
@@ -120,7 +122,13 @@ class HigherOrderConstraint(Constraint):
         Args:
             quadratic: The quadratic coefficients of the left-hand-side.
         """
-        self._quadratic = QuadraticExpression(self.optimization_problem, quadratic)
+        # Pass the requested (not resolved) representation, so an unspecified one stays
+        # unspecified and the empty-quadratic/large-dense defaults are re-evaluated.
+        self._quadratic = QuadraticExpression(
+            self.optimization_problem,
+            quadratic,
+            representation=self._quadratic._requested_representation,
+        )
 
     @property
     def higher_order(self) -> dict[int, HigherOrderExpression]:

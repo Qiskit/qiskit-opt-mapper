@@ -88,7 +88,9 @@ class QuadraticConstraint(Constraint):
         Args:
             linear: The linear coefficients of the left-hand-side.
         """
-        self._linear = LinearExpression(self.optimization_problem, linear)
+        self._linear = LinearExpression(
+            self.optimization_problem, linear, representation=self._linear.representation
+        )
 
     @property
     def quadratic(self) -> QuadraticExpression:
@@ -118,7 +120,13 @@ class QuadraticConstraint(Constraint):
         Args:
             quadratic: The quadratic coefficients of the left-hand-side.
         """
-        self._quadratic = QuadraticExpression(self.optimization_problem, quadratic)
+        # Pass the requested (not resolved) representation, so an unspecified one stays
+        # unspecified and the empty-quadratic/large-dense defaults are re-evaluated.
+        self._quadratic = QuadraticExpression(
+            self.optimization_problem,
+            quadratic,
+            representation=self._quadratic._requested_representation,
+        )
 
     def evaluate(self, x: ndarray | list | dict[str | int, float]) -> float:
         """Evaluate the left-hand-side of the constraint.

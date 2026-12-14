@@ -346,6 +346,45 @@ def test_objective_quadratic_setter_keeps_unspecified_representation(op3):
     assert isinstance(op3.objective.quadratic.coefficients, np.ndarray)
 
 
+@pytest.mark.parametrize("representation", list(LINEAR_REPRESENTATION_TO_TYPE))
+def test_linear_constraint_linear_setter_keeps_representation(op3, representation):
+    """Reassigning a linear constraint's linear part keeps its representation."""
+    con = op3.linear_constraint(linear={0: 1.0}, rhs=1.0, representation=representation)
+    con.linear = {1: 2.0}
+    assert con.linear.representation == representation
+    assert isinstance(con.linear.coefficients, LINEAR_REPRESENTATION_TO_TYPE[representation])
+
+
+@pytest.mark.parametrize("linear_rep", list(LINEAR_REPRESENTATION_TO_TYPE))
+@pytest.mark.parametrize("quadratic_rep", list(QUADRATIC_REPRESENTATION_TO_TYPE))
+@pytest.mark.parametrize("factory", ["quadratic_constraint", "higher_order_constraint"])
+def test_constraint_setters_keep_representation(op3, factory, linear_rep, quadratic_rep):
+    """Reassigning a constraint's linear/quadratic parts keeps their representations."""
+    con = getattr(op3, factory)(
+        linear={0: 1.0},
+        quadratic={(1, 2): 2.0},
+        rhs=1.0,
+        linear_representation=linear_rep,
+        quadratic_representation=quadratic_rep,
+    )
+    con.linear = {1: 2.0}
+    con.quadratic = {(0, 1): 3.0}
+    assert con.linear.representation == linear_rep
+    assert isinstance(con.linear.coefficients, LINEAR_REPRESENTATION_TO_TYPE[linear_rep])
+    assert con.quadratic.representation == quadratic_rep
+    assert isinstance(con.quadratic.coefficients, QUADRATIC_REPRESENTATION_TO_TYPE[quadratic_rep])
+
+
+@pytest.mark.parametrize("factory", ["quadratic_constraint", "higher_order_constraint"])
+def test_constraint_quadratic_setter_keeps_unspecified_representation(op3, factory):
+    """The quadratic setter re-resolves the default when no representation was requested."""
+    con = getattr(op3, factory)(linear={0: 1.0}, rhs=1.0)
+    assert con.quadratic.representation == Representation.CSR
+    con.quadratic = {(1, 2): 2.0}
+    assert con.quadratic.representation == Representation.DENSE
+    assert isinstance(con.quadratic.coefficients, np.ndarray)
+
+
 def test_minimize_large_nonempty_quadratic_default_warns():
     """Omitting quadratic_representation above 500 variables warns about dense allocation."""
     op = OptimizationProblem()
