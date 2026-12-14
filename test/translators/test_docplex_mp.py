@@ -803,17 +803,32 @@ class TestDocplexMpTranslator(OptimizationTestCase):
             mod = to_docplex_mp(q_p)
             self.assertEqual(mod.number_of_constraints, 0)
 
-    def test_to_docplex_mp_dense_default_round_trip_empty_terms(self):
+    def test_to_docplex_mp_dense_round_trip_empty_terms(self):
         """to_docplex_mp() handles a problem whose linear/quadratic terms are all-zero and
-        stored with the DENSE-by-default representation (no AttributeError on .nnz). The
-        all-zero, rhs == 0 constraints are intentionally dropped by to_docplex_mp (see
-        test_trivial_constraints_to_docplex_mp), so they do not survive the round trip."""
+        explicitly stored with the DENSE representation (no AttributeError on .nnz). The
+        quadratic default would pick a sparse representation for empty terms, so DENSE is
+        requested explicitly. The all-zero, rhs == 0 constraints are intentionally dropped by
+        to_docplex_mp (see test_trivial_constraints_to_docplex_mp), so they do not survive the
+        round trip."""
         q_p = OptimizationProblem("test")
         q_p.binary_var(name="x")
         q_p.binary_var(name="y")
-        q_p.minimize(linear={}, quadratic={})
+        q_p.minimize(linear={}, quadratic={}, quadratic_representation=Representation.DENSE)
         q_p.linear_constraint(linear={}, sense="<=", rhs=0.0)
-        q_p.quadratic_constraint(linear={}, quadratic={}, sense="<=", rhs=0.0)
+        q_p.quadratic_constraint(
+            linear={},
+            quadratic={},
+            sense="<=",
+            rhs=0.0,
+            quadratic_representation=Representation.DENSE,
+        )
+        self.assertEqual(q_p.objective.linear.representation, Representation.DENSE)
+        self.assertEqual(q_p.objective.quadratic.representation, Representation.DENSE)
+        self.assertEqual(q_p.linear_constraints[0].linear.representation, Representation.DENSE)
+        self.assertEqual(q_p.quadratic_constraints[0].linear.representation, Representation.DENSE)
+        self.assertEqual(
+            q_p.quadratic_constraints[0].quadratic.representation, Representation.DENSE
+        )
 
         q_p2 = from_docplex_mp(to_docplex_mp(q_p))
         self.assertEqual([v.name for v in q_p2.variables], [v.name for v in q_p.variables])
