@@ -43,7 +43,7 @@ class QuadraticConstraint(Constraint):
         sense: ConstraintSense,
         rhs: float,
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Constructs a quadratic constraint, consisting of a linear and a quadratic term.
 
@@ -55,7 +55,8 @@ class QuadraticConstraint(Constraint):
             sense: The sense of the constraint.
             rhs: The right-hand-side of the constraint.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         super().__init__(optimization_problem, name, sense, rhs)
         self._linear = LinearExpression(

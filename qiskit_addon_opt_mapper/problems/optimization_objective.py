@@ -82,7 +82,7 @@ class OptimizationObjective(OptimizationProblemElement):
         sense: ObjSense = ObjSense.MINIMIZE,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Construct an objective with linear, quadratic, and optional higher-order parts.
 
@@ -96,7 +96,8 @@ class OptimizationObjective(OptimizationProblemElement):
             name: The name of the objective function. The default empty string leaves the
                 objective unnamed.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         super().__init__(optimization_problem)
         self._constant = float(constant)
@@ -188,8 +189,12 @@ class OptimizationObjective(OptimizationProblemElement):
         Args:
             quadratic: The quadratic coefficients of the left-hand-side.
         """
+        # Pass the requested (not resolved) representation, so an unspecified one stays
+        # unspecified and the empty-quadratic/large-dense defaults are re-evaluated.
         self._quadratic = QuadraticExpression(
-            self.optimization_problem, quadratic, representation=self._quadratic.representation
+            self.optimization_problem,
+            quadratic,
+            representation=self._quadratic._requested_representation,
         )
 
     @property

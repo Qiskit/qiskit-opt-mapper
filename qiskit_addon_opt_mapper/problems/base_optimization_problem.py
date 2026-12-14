@@ -217,7 +217,7 @@ class BaseOptimizationProblem(ABC):
         higher_order: HigherOrderCoeffLike | None = None,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Adds or sets an objective from its already-assembled parts.
 
@@ -235,7 +235,8 @@ class BaseOptimizationProblem(ABC):
             higher_order: A dictionary of ``{order: coeffs}`` for the higher-order part.
             name: The name of the objective. The default empty string leaves it unnamed.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
 
     def _new_empty(self: _T) -> _T:
@@ -982,7 +983,7 @@ class BaseOptimizationProblem(ABC):
         rhs: float = 0.0,
         name: str | None = None,
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> QuadraticConstraint:
         """Adds a quadratic equality constraint to the optimization problem.
 
@@ -1002,7 +1003,8 @@ class BaseOptimizationProblem(ABC):
             name: The name of the constraint.
                 If it's ``None`` or empty ``""``, the default name, e.g., ``q0``, is used.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
 
 
         Returns:
@@ -1085,7 +1087,7 @@ class BaseOptimizationProblem(ABC):
         rhs: float = 0.0,
         name: str | None = None,
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> HigherOrderConstraint:
         r"""Adds a higher-order constraint.
 
@@ -1104,7 +1106,8 @@ class BaseOptimizationProblem(ABC):
             name: The name of the constraint.
                 If it's ``None`` or empty ``""``, the default name, e.g., ``h0``, is used.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         # Handle constraint name
         if name:

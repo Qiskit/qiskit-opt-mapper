@@ -226,7 +226,7 @@ class MultiObjectiveProblem(BaseOptimizationProblem):
         higher_order: HigherOrderCoeffLike | None = None,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Appends an objective built from its already-assembled parts.
 
@@ -243,7 +243,8 @@ class MultiObjectiveProblem(BaseOptimizationProblem):
             name: The name of the objective. The default empty string selects the next default
                 name, e.g., ``f0``.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         self._append_objective(
             sense,
@@ -266,7 +267,7 @@ class MultiObjectiveProblem(BaseOptimizationProblem):
         higher_order: HigherOrderCoeffLike | None,
         name: str | None,
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> OptimizationObjective:
         """Builds an objective and appends it without checking that ``name`` is printable.
 
@@ -279,7 +280,8 @@ class MultiObjectiveProblem(BaseOptimizationProblem):
             name: The name of the objective. If it is ``None`` or empty, the next default name,
                 e.g., ``f0``, is used.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
 
         Returns:
             The appended objective.

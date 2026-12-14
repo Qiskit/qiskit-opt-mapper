@@ -61,7 +61,7 @@ class OptimizationProblem(BaseOptimizationProblem):
         higher_order: HigherOrderCoeffLike | None = None,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Sets an objective to be minimized.
 
@@ -73,7 +73,8 @@ class OptimizationProblem(BaseOptimizationProblem):
             name: The name of the objective function. The default empty string leaves the
                 objective unnamed.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         if name:
             self._check_name(name, "Objective")
@@ -96,7 +97,7 @@ class OptimizationProblem(BaseOptimizationProblem):
         higher_order: HigherOrderCoeffLike | None = None,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Sets an objective to be maximized.
 
@@ -108,7 +109,8 @@ class OptimizationProblem(BaseOptimizationProblem):
             name: The name of the objective function. The default empty string leaves the
                 objective unnamed.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         if name:
             self._check_name(name, "Objective")
@@ -194,7 +196,7 @@ class OptimizationProblem(BaseOptimizationProblem):
         higher_order: HigherOrderCoeffLike | None = None,
         name: str = "",
         linear_representation: Representation = Representation.DENSE,
-        quadratic_representation: Representation = Representation.DENSE,
+        quadratic_representation: Representation | None = None,
     ) -> None:
         """Sets the single objective from its already-assembled parts.
 
@@ -209,7 +211,8 @@ class OptimizationProblem(BaseOptimizationProblem):
             higher_order: A dictionary of ``{order: coeffs}`` for the higher-order part.
             name: The name of the objective. The default empty string leaves it unnamed.
             linear_representation: The internal storage representation of ``linear``.
-            quadratic_representation: The internal storage representation of ``quadratic``.
+            quadratic_representation: The internal storage representation of ``quadratic``. If
+                not given, the default of :class:`QuadraticExpression` applies.
         """
         self._objective = OptimizationObjective(
             self,

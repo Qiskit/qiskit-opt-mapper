@@ -321,6 +321,39 @@ def test_minimize_maximize_representation_defaults_to_dense(op3, factory):
     assert isinstance(op3.objective.quadratic.coefficients, np.ndarray)
 
 
+@pytest.mark.parametrize("factory", ["minimize", "maximize"])
+def test_minimize_maximize_empty_quadratic_defaults_to_sparse(op3, factory):
+    """Omitting quadratic_representation with an empty quadratic part stores it sparsely."""
+    getattr(op3, factory)(linear={0: 1.0})
+    assert op3.objective.quadratic.representation == Representation.CSR
+    assert isinstance(op3.objective.quadratic.coefficients, csr_array)
+
+
+@pytest.mark.parametrize("factory", ["quadratic_constraint", "higher_order_constraint"])
+def test_constraint_empty_quadratic_defaults_to_sparse(op3, factory):
+    """Omitting quadratic_representation with an empty quadratic part stores it sparsely."""
+    con = getattr(op3, factory)(linear={0: 1.0}, rhs=1.0)
+    assert con.quadratic.representation == Representation.CSR
+    assert isinstance(con.quadratic.coefficients, csr_array)
+
+
+def test_objective_quadratic_setter_keeps_unspecified_representation(op3):
+    """The quadratic setter re-resolves the default when no representation was requested."""
+    op3.minimize(linear={0: 1.0})
+    assert op3.objective.quadratic.representation == Representation.CSR
+    op3.objective.quadratic = {(1, 2): 2.0}
+    assert op3.objective.quadratic.representation == Representation.DENSE
+    assert isinstance(op3.objective.quadratic.coefficients, np.ndarray)
+
+
+def test_minimize_large_nonempty_quadratic_default_warns():
+    """Omitting quadratic_representation above 500 variables warns about dense allocation."""
+    op = OptimizationProblem()
+    op.binary_var_list(501)
+    with pytest.warns(UserWarning, match="defaulted to Representation.DENSE"):
+        op.minimize(quadratic={(0, 1): 1.0})
+
+
 class TestOptimizationProblem(OptimizationTestCase):
     """Test OptimizationProblem without the members that have separate test classes
     (VariablesInterface, etc)."""
