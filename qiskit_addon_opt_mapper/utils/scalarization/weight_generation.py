@@ -28,7 +28,11 @@ def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
     simplex (for example ``[1, 0, 0]``) are included.
 
     Rows are produced directly from integer compositions ("stars and bars"), so only the
-    returned rows are ever built.
+    returned rows are ever built. The order of the rows is not specified.
+
+    The number of rows grows quickly with both arguments. Check ``math.comb(n + M - 1, M - 1)``
+    before calling with a large ``M`` or ``num_points_per_axis``: for example ``M = 10`` and
+    ``num_points_per_axis = 100`` need about 4e12 rows and fail with a ``MemoryError``.
 
     Args:
         num_objectives: Number of objectives ``M``, the length of each weight vector. Must be at
