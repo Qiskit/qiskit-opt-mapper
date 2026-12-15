@@ -1,0 +1,12 @@
+---
+features:
+  - |
+    Added the :mod:`qiskit_addon_opt_mapper.utils.scalarization` module with two generators of
+    weight vectors on the unit simplex, for weighted-sum sweeps over several objectives.
+    :func:`~qiskit_addon_opt_mapper.utils.scalarization.simplex_grid` returns an equidistant grid
+    for any number of objectives, built directly from integer compositions. Its
+    ``num_points_per_axis`` argument is the number of values each weight can take, so the spacing
+    is ``1 / (num_points_per_axis - 1)``. The vertices of the simplex are included.
+    :func:`~qiskit_addon_opt_mapper.utils.scalarization.random_uniform_simplex` draws uniform
+    random weight vectors for any number of objectives, reproducibly through its ``seed``
+    argument. Both return a NumPy array of shape ``(n_vectors, num_objectives)``.

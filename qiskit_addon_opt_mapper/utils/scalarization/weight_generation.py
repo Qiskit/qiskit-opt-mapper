@@ -1,0 +1,120 @@
+# This code is a Qiskit project.
+#
+# (C) Copyright IBM 2026.
+#
+# This code is licensed under the Apache License, Version 2.0. You may
+# obtain a copy of this license in the LICENSE.txt file in the root directory
+# of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Any modifications or derivative works of this code must retain this
+# copyright notice, and modified files need to carry a notice indicating
+# that they have been altered from the originals.
+
+"""Generation of weight vectors on the unit simplex."""
+
+from __future__ import annotations
+
+import math
+from itertools import chain, combinations
+
+import numpy as np
+
+
+def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
+    """Generate an equidistant grid of weight vectors on the unit simplex.
+
+    The grid contains every vector whose entries are multiples of
+    ``1 / (num_points_per_axis - 1)``, are non-negative, and sum to one. The vertices of the
+    simplex (for example ``[1, 0, 0]``) are included.
+
+    Rows are produced directly from integer compositions ("stars and bars"), so only the
+    returned rows are ever built.
+
+    Args:
+        num_objectives: Number of objectives ``M``, the length of each weight vector. Must be at
+            least 1.
+        num_points_per_axis: Number of distinct values each weight can take, ``0, 1/n, ..., 1``
+            with ``n = num_points_per_axis - 1``. Must be at least 2.
+
+    Returns:
+        Array of shape ``(N, M)`` where each row is a weight vector and
+        ``N = comb(n + M - 1, M - 1)``. For example, ``M = 3`` and ``num_points_per_axis = 3``
+        give ``N = 6`` rows.
+
+    Raises:
+        ValueError: If ``num_objectives`` is not an integer at least 1, or ``num_points_per_axis``
+            is not an integer at least 2.
+
+    Examples:
+        >>> from qiskit_addon_opt_mapper.utils.scalarization import simplex_grid
+        >>> sorted(simplex_grid(2, 3).tolist())
+        [[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]]
+    """
+    num_objectives = _as_int(num_objectives, "num_objectives", minimum=1)
+    num_points_per_axis = _as_int(num_points_per_axis, "num_points_per_axis", minimum=2)
+
+    divisions = num_points_per_axis - 1
+    num_bars = num_objectives - 1
+    num_rows = math.comb(divisions + num_bars, num_bars)
+    bar_positions = np.fromiter(
+        chain.from_iterable(combinations(range(divisions + num_bars), num_bars)),
+        dtype=np.int64,
+        count=num_rows * num_bars,
+    ).reshape(num_rows, num_bars)
+    boundaries = np.hstack(
+        [
+            np.full((num_rows, 1), -1, dtype=np.int64),
+            bar_positions,
+            np.full((num_rows, 1), divisions + num_bars, dtype=np.int64),
+        ]
+    )
+    compositions = np.diff(boundaries, axis=1) - 1
+    return compositions / divisions
+
+
+def random_uniform_simplex(
+    num_objectives: int,
+    num_samples: int,
+    seed: int | np.random.Generator | None = None,
+) -> np.ndarray:
+    """Sample weight vectors uniformly at random from the unit simplex.
+
+    Samples are drawn from the Dirichlet distribution with all parameters equal to one, which
+    is the uniform distribution on the simplex.
+
+    Args:
+        num_objectives: Number of objectives ``M``, the length of each weight vector. Must be at
+            least 1.
+        num_samples: Number of weight vectors to draw. Must be at least 1.
+        seed: Seed for reproducible results. Either an integer, a ``numpy.random.Generator``
+            (which is advanced by this call), or ``None`` for fresh entropy.
+
+    Returns:
+        Array of shape ``(num_samples, M)``. Entries are non-negative and each row sums to one
+        up to floating-point rounding.
+
+    Raises:
+        ValueError: If ``num_objectives`` or ``num_samples`` is not an integer at least 1.
+
+    Examples:
+        >>> import numpy as np
+        >>> from qiskit_addon_opt_mapper.utils.scalarization import random_uniform_simplex
+        >>> weights = random_uniform_simplex(3, 4, seed=0)
+        >>> weights.shape
+        (4, 3)
+        >>> bool(np.allclose(weights.sum(axis=1), 1.0))
+        True
+    """
+    num_objectives = _as_int(num_objectives, "num_objectives", minimum=1)
+    num_samples = _as_int(num_samples, "num_samples", minimum=1)
+
+    rng = np.random.default_rng(seed)
+    return rng.dirichlet(np.ones(num_objectives), size=num_samples)
+
+
+def _as_int(value: object, name: str, minimum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer, got {value!r}.")
+    if value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}, got {value}.")
+    return int(value)
