@@ -49,7 +49,9 @@ def hypervolume(
     no extra package. For four or more objectives, it uses a compiled version of the same
     algorithm when ``numba`` is installed (``pip install 'qiskit-addon-opt-mapper[numba]'``).
     Without ``numba``, the NumPy implementation is used for any number of objectives, but it is
-    slower for four or more. Both give the same value.
+    slower for four or more. Both give the same value. The compiled code is built on the first
+    call with four or more objectives, which takes about two seconds whatever the number of
+    points. It is saved to disk when a folder is writable, so later processes start faster.
 
     Args:
         values: Objective values of the points, shape ``(n_points, n_objectives)``. Every entry
@@ -133,10 +135,15 @@ def hypervolume(
                 f"{n_outside} point(s) are outside the reference point (worse in some objective, "
                 f"or equal in every objective)."
             )
+        advice = (
+            "The default reference point is the worst value of each objective, so these points "
+            "enclose no volume. Pass a reference_point to include them."
+            if reference_point is None
+            else "They enclose no volume. Move the reference point further away to include them."
+        )
         warnings.warn(
             f"{n_outside} point(s) are outside the reference point and are excluded from the "
-            f"hypervolume. They enclose no volume. Move the reference point further away to "
-            f"include them.",
+            f"hypervolume. {advice}",
             UserWarning,
             stacklevel=2,
         )

@@ -10,7 +10,10 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""Compiled hypervolume by slicing. Imported only when ``numba`` is installed and needed."""
+"""Compiled hypervolume by slicing. Imported only when ``numba`` is installed and needed.
+
+This is the loop version of ``_hypervolume_slicing`` in ``hypervolume.py``. Change both together.
+"""
 
 from __future__ import annotations
 

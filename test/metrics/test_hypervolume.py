@@ -256,6 +256,13 @@ class TestHypervolumeDefaultReferencePoint(NoNumbaTestCase):
         with self.assertWarnsRegex(UserWarning, "1 point"):
             self.assertEqual(hypervolume([[0.5, 0.5]], sense="min"), 0.0)
 
+    def test_default_warning_asks_for_a_reference_point(self):
+        """With no reference point given, the warning does not tell the user to move one."""
+        with self.assertWarnsRegex(UserWarning, "default reference point.*Pass a reference_point"):
+            hypervolume([[0.5, 0.5]], sense="min")
+        with self.assertWarnsRegex(UserWarning, "Move the reference point further away"):
+            hypervolume([[0.5, 0.5]], [0.5, 0.5], sense="min")
+
     def test_default_depends_on_the_points(self):
         """Adding a dominated point that moves the nadir changes the value of the same front.
 
