@@ -168,6 +168,9 @@ class TestRandomUniformSimplex:
     def test_samples_are_uniform_on_simplex(self):
         samples = random_uniform_simplex(3, 20000, seed=0)
         np.testing.assert_allclose(samples.mean(axis=0), 1 / 3, atol=0.01)
+        # Any symmetric Dirichlet has this mean. The variance of one weight is 1/18 for the
+        # uniform distribution on the 3-simplex, and about 0.14 for a concentration of 0.2.
+        np.testing.assert_allclose(samples[:, 0].var(), 1 / 18, atol=0.005)
 
     @pytest.mark.parametrize("num_objectives", [0, -2, 1.5, "3", None, True])
     def test_invalid_num_objectives(self, num_objectives):
