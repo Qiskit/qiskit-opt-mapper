@@ -21,9 +21,76 @@ from qiskit_addon_opt_mapper.utils.scalarization import random_uniform_simplex, 
 
 SUM_TOLERANCE = 1e-12
 
+_VALID_ARGUMENTS = {
+    simplex_grid: {"num_objectives": 3, "num_points_per_axis": 3},
+    random_uniform_simplex: {"num_objectives": 3, "num_samples": 3},
+}
+_INVALID_ARGUMENTS = [
+    (simplex_grid, "num_objectives", [0, -1, 2.0, "3", None, True]),
+    (simplex_grid, "num_points_per_axis", [1, 0, -4, 3.0, "3", None, True]),
+    (random_uniform_simplex, "num_objectives", [0, -2, 1.5, "3", None, True]),
+    (random_uniform_simplex, "num_samples", [0, -1, 2.0, "3", None, True]),
+]
+
+# Every composition of 4 into 3 parts, divided by 4.
+_QUARTER_SPACING_ROWS = (
+    np.array(
+        [
+            [0, 0, 4],
+            [0, 1, 3],
+            [0, 2, 2],
+            [0, 3, 1],
+            [0, 4, 0],
+            [1, 0, 3],
+            [1, 1, 2],
+            [1, 2, 1],
+            [1, 3, 0],
+            [2, 0, 2],
+            [2, 1, 1],
+            [2, 2, 0],
+            [3, 0, 1],
+            [3, 1, 0],
+            [4, 0, 0],
+        ]
+    )
+    / 4
+)
+
 
 def _sorted_rows(array: np.ndarray) -> np.ndarray:
     return array[np.lexsort(array.T[::-1])]
+
+
+class TestWeightsOnSimplex:
+    """Properties shared by both generators."""
+
+    @pytest.mark.parametrize(
+        "weights",
+        [
+            *(pytest.param(simplex_grid(m, 6), id=f"grid-{m}") for m in [1, 2, 3, 5]),
+            *(
+                pytest.param(random_uniform_simplex(m, 200, seed=1), id=f"random-{m}")
+                for m in [1, 2, 3, 7, 100]
+            ),
+        ],
+    )
+    def test_rows_are_valid_weights(self, weights):
+        assert weights.dtype == np.float64
+        assert (weights >= 0.0).all()
+        assert (weights <= 1.0).all()
+        np.testing.assert_allclose(weights.sum(axis=1), 1.0, atol=SUM_TOLERANCE, rtol=0)
+
+    @pytest.mark.parametrize(
+        ("function", "argument", "value"),
+        [
+            pytest.param(function, argument, value, id=f"{function.__name__}-{argument}-{value!r}")
+            for function, argument, values in _INVALID_ARGUMENTS
+            for value in values
+        ],
+    )
+    def test_invalid_argument_raises(self, function, argument, value):
+        with pytest.raises(ValueError, match=argument):
+            function(**{**_VALID_ARGUMENTS[function], argument: value})
 
 
 class TestSimplexGrid:
@@ -37,61 +104,45 @@ class TestSimplexGrid:
         expected_rows = math.comb(divisions + num_objectives - 1, num_objectives - 1)
         assert grid.shape == (expected_rows, num_objectives)
 
-    @pytest.mark.parametrize("num_objectives", [1, 2, 3, 5])
-    def test_rows_are_valid_weights(self, num_objectives):
-        grid = simplex_grid(num_objectives, 6)
-        assert grid.dtype == np.float64
-        assert (grid >= 0.0).all()
-        assert (grid <= 1.0).all()
-        np.testing.assert_allclose(grid.sum(axis=1), 1.0, atol=SUM_TOLERANCE, rtol=0)
+    @pytest.mark.parametrize(
+        ("num_objectives", "num_points_per_axis", "expected"),
+        [
+            pytest.param(2, 3, [[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]], id="two-objectives"),
+            pytest.param(
+                3,
+                3,
+                [
+                    [0.0, 0.0, 1.0],
+                    [0.0, 0.5, 0.5],
+                    [0.0, 1.0, 0.0],
+                    [0.5, 0.0, 0.5],
+                    [0.5, 0.5, 0.0],
+                    [1.0, 0.0, 0.0],
+                ],
+                id="three-objectives",
+            ),
+            pytest.param(3, 5, _QUARTER_SPACING_ROWS, id="quarter-spacing"),
+            pytest.param(4, 2, np.eye(4), id="minimum-resolution-gives-vertices"),
+            pytest.param(20, 2, np.eye(20), id="many-objectives"),
+            *(
+                pytest.param(1, points, [[1.0]], id=f"single-objective-{points}")
+                for points in (2, 3, 10)
+            ),
+        ],
+    )
+    def test_grid_matches_hand_checked_rows(self, num_objectives, num_points_per_axis, expected):
+        grid = simplex_grid(num_objectives, num_points_per_axis)
+        np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(np.array(expected)))
 
     def test_rows_are_unique(self):
         grid = simplex_grid(4, 6)
         assert len(np.unique(grid, axis=0)) == len(grid)
-
-    def test_two_objectives_hand_checked(self):
-        grid = simplex_grid(2, 3)
-        expected = np.array([[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]])
-        np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(expected))
-
-    def test_three_objectives_hand_checked(self):
-        grid = simplex_grid(3, 3)
-        expected = np.array(
-            [
-                [0.0, 0.0, 1.0],
-                [0.0, 0.5, 0.5],
-                [0.0, 1.0, 0.0],
-                [0.5, 0.0, 0.5],
-                [0.5, 0.5, 0.0],
-                [1.0, 0.0, 0.0],
-            ]
-        )
-        np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(expected))
-
-    def test_three_objectives_quarter_spacing(self):
-        grid = simplex_grid(3, 5)
-        assert len(grid) == 15
-        assert {tuple(row) for row in grid} >= {(0.25, 0.25, 0.5), (0.75, 0.0, 0.25)}
 
     @pytest.mark.parametrize("num_objectives", [2, 3, 6])
     def test_vertices_are_included(self, num_objectives):
         grid = simplex_grid(num_objectives, 4)
         for vertex in np.eye(num_objectives):
             assert (grid == vertex).all(axis=1).any()
-
-    @pytest.mark.parametrize("num_points_per_axis", [2, 3, 10])
-    def test_single_objective_is_one_row(self, num_points_per_axis):
-        grid = simplex_grid(1, num_points_per_axis)
-        np.testing.assert_array_equal(grid, [[1.0]])
-
-    def test_minimum_resolution_gives_only_vertices(self):
-        grid = simplex_grid(4, 2)
-        np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(np.eye(4)))
-
-    def test_many_objectives(self):
-        grid = simplex_grid(20, 2)
-        assert grid.shape == (20, 20)
-        np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(np.eye(20)))
 
     def test_large_grid_does_not_build_full_product(self):
         start = time.perf_counter()
@@ -105,16 +156,6 @@ class TestSimplexGrid:
         grid = simplex_grid(np.int64(3), np.int32(3))
         assert grid.shape == (6, 3)
 
-    @pytest.mark.parametrize("num_objectives", [0, -1, 2.0, "3", None, True])
-    def test_invalid_num_objectives(self, num_objectives):
-        with pytest.raises(ValueError, match="num_objectives"):
-            simplex_grid(num_objectives, 3)
-
-    @pytest.mark.parametrize("num_points_per_axis", [1, 0, -4, 3.0, "3", None, True])
-    def test_invalid_num_points_per_axis(self, num_points_per_axis):
-        with pytest.raises(ValueError, match="num_points_per_axis"):
-            simplex_grid(3, num_points_per_axis)
-
 
 class TestRandomUniformSimplex:
     @pytest.mark.parametrize(
@@ -124,26 +165,14 @@ class TestRandomUniformSimplex:
         samples = random_uniform_simplex(num_objectives, num_samples, seed=0)
         assert samples.shape == (num_samples, num_objectives)
 
-    @pytest.mark.parametrize("num_objectives", [1, 2, 3, 7, 100])
-    def test_rows_are_valid_weights(self, num_objectives):
-        samples = random_uniform_simplex(num_objectives, 200, seed=1)
-        assert samples.dtype == np.float64
-        assert (samples >= 0.0).all()
-        np.testing.assert_allclose(samples.sum(axis=1), 1.0, atol=SUM_TOLERANCE, rtol=0)
-
     def test_single_objective_is_all_ones(self):
         samples = random_uniform_simplex(1, 4, seed=0)
         np.testing.assert_array_equal(samples, np.ones((4, 1)))
 
-    def test_same_seed_is_reproducible(self):
+    def test_seed_controls_result(self):
         first = random_uniform_simplex(4, 20, seed=7)
-        second = random_uniform_simplex(4, 20, seed=7)
-        np.testing.assert_array_equal(first, second)
-
-    def test_different_seeds_differ(self):
-        first = random_uniform_simplex(4, 20, seed=1)
-        second = random_uniform_simplex(4, 20, seed=2)
-        assert not np.array_equal(first, second)
+        np.testing.assert_array_equal(first, random_uniform_simplex(4, 20, seed=7))
+        assert not np.array_equal(first, random_uniform_simplex(4, 20, seed=8))
 
     def test_generator_seed_is_consumed(self):
         rng = np.random.default_rng(3)
@@ -171,13 +200,3 @@ class TestRandomUniformSimplex:
         # Any symmetric Dirichlet has this mean. The variance of one weight is 1/18 for the
         # uniform distribution on the 3-simplex, and about 0.14 for a concentration of 0.2.
         np.testing.assert_allclose(samples[:, 0].var(), 1 / 18, atol=0.005)
-
-    @pytest.mark.parametrize("num_objectives", [0, -2, 1.5, "3", None, True])
-    def test_invalid_num_objectives(self, num_objectives):
-        with pytest.raises(ValueError, match="num_objectives"):
-            random_uniform_simplex(num_objectives, 3)
-
-    @pytest.mark.parametrize("num_samples", [0, -1, 2.0, "3", None, True])
-    def test_invalid_num_samples(self, num_samples):
-        with pytest.raises(ValueError, match="num_samples"):
-            random_uniform_simplex(3, num_samples)
