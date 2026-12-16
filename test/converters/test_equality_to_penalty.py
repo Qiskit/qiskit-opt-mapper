@@ -15,11 +15,11 @@
 import unittest
 
 import numpy as np
-from qiskit_addon_opt_mapper import OptimizationError, OptimizationProblem
-from qiskit_addon_opt_mapper.converters import (
+from qiskit_opt_mapper import OptimizationError, OptimizationProblem
+from qiskit_opt_mapper.converters import (
     EqualityToPenalty,
 )
-from qiskit_addon_opt_mapper.problems import Constraint
+from qiskit_opt_mapper.problems import Constraint
 
 from ..optimization_test_case import OptimizationTestCase
 
@@ -123,11 +123,11 @@ class TestEqualityToPenaltyConverter(OptimizationTestCase):
         op.binary_var("z")
         op.minimize(linear={"x": 1, "y": 2})
         op.linear_constraint(linear={"x": 0.5, "y": 0.5, "z": 0.5}, sense="EQ", rhs=1, name="xyz")
-        with self.assertLogs("qiskit_addon_opt_mapper", level="WARNING") as log:
+        with self.assertLogs("qiskit_opt_mapper", level="WARNING") as log:
             lineq2penalty = EqualityToPenalty()
             _ = lineq2penalty.convert(op)
         warning = (
-            "WARNING:qiskit_addon_opt_mapper.converters.equality_to_penalty:"
+            "WARNING:qiskit_opt_mapper.converters.equality_to_penalty:"
             "Warning: Using 100000.000000 for the penalty coefficient because a float "
             "coefficient exists in constraints. \nThe value could be too small. If so, "
             "set the penalty coefficient manually."

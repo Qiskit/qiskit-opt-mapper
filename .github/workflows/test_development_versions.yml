@@ -40,27 +40,11 @@ jobs:
           cd qiskit
           git rev-parse HEAD
           python -m build --wheel
-      - name: Build qiskit-ibm-runtime development wheel
-        run: |
-          git clone https://github.com/Qiskit/qiskit-ibm-runtime
-          cd qiskit-ibm-runtime
-          git rev-parse HEAD
-          python -m build --wheel
-      - name: Build qiskit-addon-utils development wheel
-        run: |
-          git clone https://github.com/Qiskit/qiskit-addon-utils
-          cd qiskit-addon-utils
-          git rev-parse HEAD
-          # Unpin qiskit<2
-          extremal-python-dependencies pin-dependencies --inplace qiskit
-          python -m build --wheel
       - name: Pin development versions
         shell: bash
         run: >-
           extremal-python-dependencies pin-dependencies --inplace
           "qiskit @ file:$(echo qiskit/dist/*.whl)"
-          "qiskit-ibm-runtime @ file:$(echo qiskit-ibm-runtime/dist/*.whl)"
-          "qiskit-addon-utils @ file:$(echo qiskit-addon-utils/dist/*.whl)"
       - name: Test using tox environment
         shell: bash
         run: |

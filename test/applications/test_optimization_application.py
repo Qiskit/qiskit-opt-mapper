@@ -17,7 +17,7 @@ import unittest
 import numpy as np
 import pytest
 from qiskit.result import QuasiDistribution
-from qiskit_addon_opt_mapper.applications import OptimizationApplication
+from qiskit_opt_mapper.applications import OptimizationApplication
 
 
 @pytest.mark.parametrize(

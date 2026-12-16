@@ -1,0 +1,6 @@
+---
+upgrade:
+  - |
+    The package has been renamed from ``qiskit-addon-opt-mapper`` to ``qiskit-opt-mapper``.
+    Update install commands to ``pip install qiskit-opt-mapper`` and change Python imports
+    from ``qiskit_addon_opt_mapper`` to ``qiskit_opt_mapper``.
