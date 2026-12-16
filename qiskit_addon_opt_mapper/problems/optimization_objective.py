@@ -252,6 +252,28 @@ class OptimizationObjective(OptimizationProblemElement):
         """
         self._sense = sense
 
+    def _check_shape(self, x: ndarray | list | dict[int | str, float]) -> None:
+        """Check that the coefficients and ``x`` match the number of variables.
+
+        Args:
+            x: The values of the variables to be evaluated, 1-D or 2-D.
+
+        Raises:
+            OptimizationError: if the coefficients or the last axis of ``x`` do not match the
+                number of variables (a 0-D scalar ``x`` never matches).
+        """
+        n = self.optimization_problem.get_num_vars()
+        n_vars = n if isinstance(x, dict) else (np.shape(x)[-1] if np.ndim(x) else 0)
+        if (
+            self.linear.coefficients.shape != (n,)
+            or self.quadratic.coefficients.shape != (n, n)
+            or n_vars != n
+        ):
+            raise OptimizationError(
+                "The shape of the objective function does not match the number of variables. "
+                "Define the objective after defining all variables"
+            )
+
     def evaluate(self, x: ndarray | list | dict[int | str, float]) -> float | ndarray:
         """Evaluate objective value at x.
 
@@ -263,13 +285,7 @@ class OptimizationObjective(OptimizationProblemElement):
             The objective value given the variable values. A scalar for 1-D input, or a 1-D
             array of ``n_samples`` values for 2-D input.
         """
-        n = self.optimization_problem.get_num_vars()
-        n_vars = np.asarray(x).shape[-1] if not isinstance(x, dict) else n
-        if self.linear.coefficients.shape != (n,) or n_vars != n:
-            raise OptimizationError(
-                "The shape of the objective function does not match the number of variables. "
-                "Define the objective after defining all variables"
-            )
+        self._check_shape(x)
         val = self.constant + self.linear.evaluate(x) + self.quadratic.evaluate(x)
         for expr in self._higher_order.values():
             val += expr.evaluate(x)
@@ -288,13 +304,7 @@ class OptimizationObjective(OptimizationProblemElement):
             The gradient of the objective function given the variable values. Shape
             ``(n_vars,)`` for 1-D input, or ``(n_samples, n_vars)`` for 2-D input.
         """
-        n = self.optimization_problem.get_num_vars()
-        n_vars = np.asarray(x).shape[-1] if not isinstance(x, dict) else n
-        if self.linear.coefficients.shape != (n,) or n_vars != n:
-            raise OptimizationError(
-                "The shape of the objective function does not match the number of variables. "
-                "Define the objective after defining all variables"
-            )
+        self._check_shape(x)
         g = self.linear.evaluate_gradient(x) + self.quadratic.evaluate_gradient(x)
         for expr in self._higher_order.values():
             g = g + expr.evaluate_gradient(x)

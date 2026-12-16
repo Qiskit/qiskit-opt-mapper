@@ -222,8 +222,10 @@ class HigherOrderExpression(OptimizationProblemElement):
             The value of the higher order expression given the variable values. A scalar for
             1-D input, or a 1-D array of ``n_samples`` values for 2-D input.
         """
-        if not isinstance(x, dict) and np.asarray(x).ndim == 2:
-            return np.array([self.evaluate(row) for row in np.asarray(x)])
+        if not isinstance(x, dict):
+            arr = np.asarray(x)
+            if arr.ndim == 2:
+                return np.array([self.evaluate(row) for row in arr], dtype=float)
         x = self._cast_as_array(x)
         val = 0.0
         for idx, c in self._coeffs.items():
@@ -249,8 +251,12 @@ class HigherOrderExpression(OptimizationProblemElement):
             The value of the gradient of the higher order expression given the variable values.
             Shape ``(n_vars,)`` for 1-D input, or ``(n_samples, n_vars)`` for 2-D input.
         """
-        if not isinstance(x, dict) and np.asarray(x).ndim == 2:
-            return np.array([self.evaluate_gradient(row) for row in np.asarray(x)])
+        if not isinstance(x, dict):
+            arr = np.asarray(x)
+            if arr.ndim == 2:
+                # reshape keeps the (0, n_vars) shape for an empty batch
+                grads = np.array([self.evaluate_gradient(row) for row in arr], dtype=float)
+                return grads.reshape(len(arr), self._n)
         x = self._cast_as_array(x)
         g = np.zeros(self._n, dtype=float)
         for idx, c in self._coeffs.items():

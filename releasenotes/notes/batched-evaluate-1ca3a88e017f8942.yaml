@@ -4,8 +4,17 @@ features:
     ``evaluate()`` on
     :class:`~qiskit_addon_opt_mapper.problems.LinearExpression`,
     :class:`~qiskit_addon_opt_mapper.problems.QuadraticExpression`,
+    :class:`~qiskit_addon_opt_mapper.problems.HigherOrderExpression`,
+    :class:`~qiskit_addon_opt_mapper.problems.OptimizationObjective`,
+    :class:`~qiskit_addon_opt_mapper.problems.LinearConstraint`,
+    :class:`~qiskit_addon_opt_mapper.problems.QuadraticConstraint`, and
+    :class:`~qiskit_addon_opt_mapper.problems.HigherOrderConstraint` now accepts a
+    2-D array of shape ``(n_samples, n_vars)`` and returns a 1-D array of
+    ``n_samples`` values, one per row. Likewise, ``evaluate_gradient()`` on
+    :class:`~qiskit_addon_opt_mapper.problems.LinearExpression`,
+    :class:`~qiskit_addon_opt_mapper.problems.QuadraticExpression`,
     :class:`~qiskit_addon_opt_mapper.problems.HigherOrderExpression`, and
-    :class:`~qiskit_addon_opt_mapper.problems.OptimizationObjective` now accepts a
-    2-D array of shape ``(n_samples, n_vars)`` and evaluates all samples in a single
-    batched computation, returning a 1-D array of ``n_samples`` values instead of
-    requiring a Python loop over individual 1-D inputs.
+    :class:`~qiskit_addon_opt_mapper.problems.OptimizationObjective` accepts a
+    2-D array and returns an array of shape ``(n_samples, n_vars)``.
+    Linear and quadratic terms are evaluated for the whole batch with a single
+    matrix computation; higher-order terms are still evaluated row by row.
