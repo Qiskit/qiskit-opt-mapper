@@ -1,8 +1,23 @@
 ---
 features:
   - |
-    :meth:`~qiskit_addon_opt_mapper.problems.OptimizationProblem.is_feasible` now accepts
+    :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.is_feasible` now accepts
     a 2-D array of shape ``(n_samples, n_vars)`` and checks the feasibility of all
     samples in a single batched computation, returning a 1-D boolean array of
     ``n_samples`` values instead of requiring a Python loop over individual 1-D
-    inputs.
+    inputs. Variable bounds and constraints are checked with the same numerical
+    tolerance as for 1-D input, so ``is_feasible(x)[i]`` always equals
+    ``is_feasible(x[i])``.
+fixes:
+  - |
+    :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.is_feasible` and
+    :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.get_feasibility_info`
+    now report a solution containing NaN as infeasible. Previously, a NaN value passed
+    every bound and inequality check, so such a solution could be reported as feasible.
+  - |
+    :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.is_feasible` now
+    raises :class:`~qiskit_addon_opt_mapper.OptimizationError` for input that is neither
+    1-D nor 2-D, and
+    :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.get_feasibility_info`
+    raises it for input that is not 1-D, instead of failing with an unrelated
+    ``TypeError`` or ``ValueError``.
