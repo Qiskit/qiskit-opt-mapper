@@ -13,7 +13,6 @@
 """Tests for simplex weight generation."""
 
 import math
-import time
 
 import numpy as np
 import pytest
@@ -25,11 +24,17 @@ _VALID_ARGUMENTS = {
     simplex_grid: {"num_objectives": 3, "num_points_per_axis": 3},
     random_uniform_simplex: {"num_objectives": 3, "num_samples": 3},
 }
-_INVALID_ARGUMENTS = [
-    (simplex_grid, "num_objectives", [0, -1, 2.0, "3", None, True]),
-    (simplex_grid, "num_points_per_axis", [1, 0, -4, 3.0, "3", None, True]),
-    (random_uniform_simplex, "num_objectives", [0, -2, 1.5, "3", None, True]),
-    (random_uniform_simplex, "num_samples", [0, -1, 2.0, "3", None, True]),
+_OUT_OF_RANGE_ARGUMENTS = [
+    (simplex_grid, "num_objectives", [0, -1]),
+    (simplex_grid, "num_points_per_axis", [1, 0, -4]),
+    (random_uniform_simplex, "num_objectives", [0, -2]),
+    (random_uniform_simplex, "num_samples", [0, -1]),
+]
+_NON_INTEGER_ARGUMENTS = [
+    (simplex_grid, "num_objectives", [2.0, "3", None, True]),
+    (simplex_grid, "num_points_per_axis", [3.0, "3", None, True]),
+    (random_uniform_simplex, "num_objectives", [1.5, "3", None, True]),
+    (random_uniform_simplex, "num_samples", [2.0, "3", None, True]),
 ]
 
 # Every composition of 4 into 3 parts, divided by 4.
@@ -84,12 +89,24 @@ class TestWeightsOnSimplex:
         ("function", "argument", "value"),
         [
             pytest.param(function, argument, value, id=f"{function.__name__}-{argument}-{value!r}")
-            for function, argument, values in _INVALID_ARGUMENTS
+            for function, argument, values in _OUT_OF_RANGE_ARGUMENTS
             for value in values
         ],
     )
-    def test_invalid_argument_raises(self, function, argument, value):
+    def test_out_of_range_argument_raises_value_error(self, function, argument, value):
         with pytest.raises(ValueError, match=argument):
+            function(**{**_VALID_ARGUMENTS[function], argument: value})
+
+    @pytest.mark.parametrize(
+        ("function", "argument", "value"),
+        [
+            pytest.param(function, argument, value, id=f"{function.__name__}-{argument}-{value!r}")
+            for function, argument, values in _NON_INTEGER_ARGUMENTS
+            for value in values
+        ],
+    )
+    def test_non_integer_argument_raises_type_error(self, function, argument, value):
+        with pytest.raises(TypeError, match=argument):
             function(**{**_VALID_ARGUMENTS[function], argument: value})
 
 
@@ -134,6 +151,13 @@ class TestSimplexGrid:
         grid = simplex_grid(num_objectives, num_points_per_axis)
         np.testing.assert_array_equal(_sorted_rows(grid), _sorted_rows(np.array(expected)))
 
+    @pytest.mark.parametrize(
+        ("num_objectives", "num_points_per_axis"), [(2, 5), (3, 4), (4, 6), (5, 3)]
+    )
+    def test_rows_are_in_lexicographic_ascending_order(self, num_objectives, num_points_per_axis):
+        grid = simplex_grid(num_objectives, num_points_per_axis)
+        np.testing.assert_array_equal(grid, _sorted_rows(grid))
+
     def test_rows_are_unique(self):
         grid = simplex_grid(4, 6)
         assert len(np.unique(grid, axis=0)) == len(grid)
@@ -145,12 +169,9 @@ class TestSimplexGrid:
             assert (grid == vertex).all(axis=1).any()
 
     def test_large_grid_does_not_build_full_product(self):
-        start = time.perf_counter()
-        grid = simplex_grid(6, 11)
-        elapsed = time.perf_counter() - start
-        assert grid.shape == (math.comb(15, 5), 6)
-        np.testing.assert_allclose(grid.sum(axis=1), 1.0, atol=SUM_TOLERANCE, rtol=0)
-        assert elapsed < 5.0
+        # The full product would have 11**10 (about 2.6e10) rows and could not be built.
+        grid = simplex_grid(10, 11)
+        assert grid.shape == (math.comb(19, 9), 10)
 
     def test_accepts_numpy_integers(self):
         grid = simplex_grid(np.int64(3), np.int32(3))

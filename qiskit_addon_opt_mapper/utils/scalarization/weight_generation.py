@@ -28,11 +28,14 @@ def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
     simplex (for example ``[1, 0, 0]``) are included.
 
     Rows are produced directly from integer compositions ("stars and bars"), so only the
-    returned rows are ever built. The order of the rows is not specified.
+    returned rows are ever built. The rows are in lexicographic ascending order, which is
+    guaranteed so that results of a sweep can be matched to the rows of the grid.
 
     The number of rows grows quickly with both arguments. Check ``math.comb(n + M - 1, M - 1)``
     before calling with a large ``M`` or ``num_points_per_axis``: for example ``M = 10`` and
-    ``num_points_per_axis = 100`` need about 4e12 rows and fail with a ``MemoryError``.
+    ``num_points_per_axis = 100`` need about 4e12 rows and fail with a ``MemoryError``. Peak
+    memory is several times the size of the returned array, because a few arrays of the same
+    shape are alive at once while the rows are built.
 
     Args:
         num_objectives: Number of objectives ``M``, the length of each weight vector. Must be at
@@ -46,12 +49,13 @@ def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
         give ``N = 6`` rows.
 
     Raises:
-        ValueError: If ``num_objectives`` is not an integer at least 1, or ``num_points_per_axis``
-            is not an integer at least 2.
+        TypeError: If ``num_objectives`` or ``num_points_per_axis`` is not an integer.
+        ValueError: If ``num_objectives`` is less than 1 or ``num_points_per_axis`` is less
+            than 2.
 
     Examples:
         >>> from qiskit_addon_opt_mapper.utils.scalarization import simplex_grid
-        >>> sorted(simplex_grid(2, 3).tolist())
+        >>> simplex_grid(2, 3).tolist()
         [[0.0, 1.0], [0.5, 0.5], [1.0, 0.0]]
     """
     num_objectives = _as_int(num_objectives, "num_objectives", minimum=1)
@@ -98,7 +102,8 @@ def random_uniform_simplex(
         up to floating-point rounding.
 
     Raises:
-        ValueError: If ``num_objectives`` or ``num_samples`` is not an integer at least 1.
+        TypeError: If ``num_objectives`` or ``num_samples`` is not an integer.
+        ValueError: If ``num_objectives`` or ``num_samples`` is less than 1.
 
     Examples:
         >>> import numpy as np
@@ -118,7 +123,7 @@ def random_uniform_simplex(
 
 def _as_int(value: object, name: str, minimum: int) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
-        raise ValueError(f"{name} must be an integer, got {value!r}.")
+        raise TypeError(f"{name} must be an integer, got {value!r}.")
     if value < minimum:
         raise ValueError(f"{name} must be at least {minimum}, got {value}.")
     return int(value)
