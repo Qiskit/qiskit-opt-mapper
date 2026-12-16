@@ -1373,7 +1373,7 @@ class BaseOptimizationProblem(ABC):
         x_arr = self._solution_as_array(x, allowed_ndims=(1, 2))
         batch = x_arr if x_arr.ndim == 2 else x_arr[np.newaxis, :]
         var_ok, con_ok = self._feasibility_masks(batch, self._all_constraints())
-        feasible = var_ok.all(axis=1) & con_ok.all(axis=1)
+        feasible = cast(ndarray, var_ok.all(axis=1) & con_ok.all(axis=1))
         return feasible if x_arr.ndim == 2 else bool(feasible[0])
 
     def _all_constraints(self) -> list[Constraint]:
