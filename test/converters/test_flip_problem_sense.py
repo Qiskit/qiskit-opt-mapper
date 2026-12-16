@@ -14,8 +14,8 @@
 
 import unittest
 
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.converters import MaximizeToMinimize, MinimizeToMaximize
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.converters import MaximizeToMinimize, MinimizeToMaximize
 
 from ..optimization_test_case import OptimizationTestCase
 

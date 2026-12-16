@@ -14,10 +14,10 @@
 
 import numpy as np
 from qiskit.quantum_info import SparsePauliOp
-from qiskit_addon_opt_mapper import OptimizationError, OptimizationProblem
-from qiskit_addon_opt_mapper.converters import EqualityToPenalty
-from qiskit_addon_opt_mapper.problems import Constraint
-from qiskit_addon_opt_mapper.translators import to_ising
+from qiskit_opt_mapper import OptimizationError, OptimizationProblem
+from qiskit_opt_mapper.converters import EqualityToPenalty
+from qiskit_opt_mapper.problems import Constraint
+from qiskit_opt_mapper.translators import to_ising
 
 from ..optimization_test_case import OptimizationTestCase
 

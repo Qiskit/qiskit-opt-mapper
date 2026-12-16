@@ -14,12 +14,12 @@
 
 import unittest
 
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.converters import (
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.converters import (
     BinaryToLinearBinary,
 )
-from qiskit_addon_opt_mapper.problems import Variable
-from qiskit_addon_opt_mapper.problems.constraint import ConstraintSense
+from qiskit_opt_mapper.problems import Variable
+from qiskit_opt_mapper.problems.constraint import ConstraintSense
 
 from ..optimization_test_case import OptimizationTestCase
 

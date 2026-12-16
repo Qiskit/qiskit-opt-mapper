@@ -1,0 +1,4 @@
+---
+prelude: |
+  This is the first release of the package under its new name, ``qiskit-opt-mapper``
+  (previously ``qiskit-addon-opt-mapper``).

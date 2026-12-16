@@ -12,9 +12,9 @@
 """Test Knapsack class"""
 
 import numpy as np
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.knapsack import Knapsack
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationObjective, VarType
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.knapsack import Knapsack
+from qiskit_opt_mapper.problems import Constraint, OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 
