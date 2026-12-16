@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qiskit-addon-opt-mapper"
-version = "0.1.0"
+version = "0.1.1"
 readme = "README.md"
 description = "An addon for optimization problem modeling, providing various utilities and enhancements."
 
@@ -62,7 +62,7 @@ test = [
 ]
 doctest = [
     "qiskit-addon-opt-mapper[basetest,notebook-dependencies]",
-    "pytest-doctestplus>=1.2.1",
+    "pytest-doctestplus>=1.7.1",
 ]
 nbtest = [
     "qiskit-addon-opt-mapper[basetest]",
@@ -196,3 +196,5 @@ convention = "google"
 
 [tool.typos.default.extend-words]
 MIS = "MIS" # acronym for maximum independent set
+IZ = "IZ"   # Pauli string (Identity-Z)
+CPY = "CPY" # ruff rule code for copyright checks

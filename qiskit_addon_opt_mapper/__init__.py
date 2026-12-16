@@ -17,9 +17,19 @@ Optimization Add-on module (:mod:`qiskit_addon_opt_mapper`)
 ===========================================================
 """
 
+import warnings
+
 from .exceptions import AlgorithmError, OptimizationError
 from .infinity import INFINITY
 from .problems.optimization_problem import OptimizationProblem
+
+warnings.warn(
+    "The qiskit-addon-opt-mapper package has been deprecated upon its final release, "
+    "v0.1.1.  It has been renamed to qiskit-opt-mapper.  Install qiskit-opt-mapper and "
+    "import from qiskit_opt_mapper to receive further updates.",
+    category=DeprecationWarning,
+    stacklevel=2,
+)
 
 __all__ = [
     "INFINITY",
