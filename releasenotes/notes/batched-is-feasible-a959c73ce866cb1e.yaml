@@ -19,5 +19,4 @@ fixes:
     raises :class:`~qiskit_addon_opt_mapper.OptimizationError` for input that is neither
     1-D nor 2-D, and
     :meth:`~qiskit_addon_opt_mapper.problems.BaseOptimizationProblem.get_feasibility_info`
-    raises it for input that is not 1-D, instead of failing with an unrelated
-    ``TypeError`` or ``ValueError``.
+    raises it for input that is not 1-D.

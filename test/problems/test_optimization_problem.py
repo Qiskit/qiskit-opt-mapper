@@ -1626,7 +1626,7 @@ def test_feasibility_batched_without_constraints():
 
 @pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
 def test_feasibility_non_finite_is_infeasible(bad_value):
-    """NaN and infinite values are infeasible, in both 1-D and 2-D, even with infinite bounds."""
+    """NaN and infinite values are infeasible, in both 1-D and 2-D, even with bounds of ±INFINITY."""
     q_p = OptimizationProblem()
     q_p.continuous_var(-INFINITY, INFINITY, "x")
     q_p.continuous_var(0, 1, "y")
@@ -1668,6 +1668,8 @@ def test_get_feasibility_info_rejects_batch():
 
     with pytest.raises(OptimizationError, match="must be 1-D"):
         q_p.get_feasibility_info(np.zeros((2, 1)))
+    with pytest.raises(OptimizationError, match="must be 1-D"):
+        q_p.get_feasibility_info(np.zeros((1, 1, 1)))
     with pytest.raises(OptimizationError, match="does not match the number"):
         q_p.get_feasibility_info([0.5, 0.5])
 
