@@ -17,7 +17,6 @@ import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import Enum
-from math import isclose
 from typing import TypeAlias, TypeVar, cast
 from warnings import warn
 
@@ -43,11 +42,38 @@ logger = logging.getLogger(__name__)
 # relative tolerance is not enough here since bounds/right-hand-sides of zero
 # are common in optimization formulations, and `rel_tol * 0.0 == 0.0`.
 _FEASIBILITY_ABS_TOL = 1e-9
+# `math.isclose`'s default `rel_tol`.
+_FEASIBILITY_REL_TOL = 1e-9
 
 
-def _isclose_with_abs_tol(a: float, b: float) -> bool:
-    """`math.isclose` with a non-zero default `abs_tol` for feasibility checks."""
-    return isclose(a, b, abs_tol=_FEASIBILITY_ABS_TOL)
+def _isclose_with_abs_tol(a: ndarray, b: ndarray | float) -> ndarray:
+    """Element-wise ``math.isclose(a, b, abs_tol=_FEASIBILITY_ABS_TOL)``.
+
+    Unlike :func:`numpy.isclose`, the relative tolerance is symmetric in ``a`` and ``b``
+    (scaled by ``max(|a|, |b|)``), and an infinite value is only close to itself, exactly
+    as in :func:`math.isclose`. NaN is never close to anything.
+    """
+    a, b = np.broadcast_arrays(np.asarray(a, dtype=float), np.asarray(b, dtype=float))
+    with np.errstate(invalid="ignore"):
+        tol = np.maximum(
+            _FEASIBILITY_REL_TOL * np.maximum(np.abs(a), np.abs(b)), _FEASIBILITY_ABS_TOL
+        )
+        finite_close = np.abs(a - b) <= tol
+    return cast(ndarray, np.where(np.isinf(a) | np.isinf(b), a == b, finite_close))
+
+
+def _or_isclose(exact_ok: ndarray, a: ndarray, b: ndarray | float) -> ndarray:
+    """Returns ``exact_ok | _isclose_with_abs_tol(a, b)``.
+
+    The tolerance check runs only where ``exact_ok`` is ``False``, since feasible solutions,
+    the common case, then need no more than the exact comparison.
+    """
+    if exact_ok.all():
+        return exact_ok
+    failed = ~exact_ok
+    result = exact_ok.copy()
+    result[failed] = _isclose_with_abs_tol(a[failed], np.broadcast_to(b, a.shape)[failed])
+    return cast(ndarray, result)
 
 
 CoeffLike = ndarray | dict[tuple[int | str, ...], float] | list
@@ -1311,71 +1337,114 @@ class BaseOptimizationProblem(ABC):
             list[Constraint]: List of constraints which are violated.
 
         Raises:
-            OptimizationError: If the input `x` is not same len as total vars
+            OptimizationError: If the input ``x`` is not 1-D or its length does not match the
+                number of problem variables.
         """
-        # if input `x` is not the same len as the total vars, raise an error
-        if len(x) != self.get_num_vars():
-            raise OptimizationError(
-                f"The size of solution `x`: {len(x)}, does not match the number of "
-                f"problem variables: {self.get_num_vars()}"
-            )
+        x_arr = self._solution_as_array(x, allowed_ndims=(1,))
+        constraints = self._all_constraints()
+        var_ok, con_ok = self._feasibility_masks(x_arr[np.newaxis, :], constraints)
 
-        # check whether the input satisfy the bounds of the problem
-        violated_variables = []
-        for i, val in enumerate(x):
-            variable = self.get_variable(i)
-            if (
-                val < variable.lowerbound and not _isclose_with_abs_tol(val, variable.lowerbound)
-            ) or (
-                val > variable.upperbound and not _isclose_with_abs_tol(val, variable.upperbound)
-            ):
-                violated_variables.append(variable)
-
-        # check whether the input satisfy the constraints of the problem
-        violated_constraints = []
-        all_constraints = (
-            cast(list[Constraint], self._linear_constraints)
-            + cast(list[Constraint], self._quadratic_constraints)
-            + cast(list[Constraint], self._higher_order_constraints)
-        )
-        for constraint in all_constraints:
-            lhs = constraint.evaluate(x)
-            if (
-                (
-                    constraint.sense == ConstraintSense.LE
-                    and lhs > constraint.rhs
-                    and not _isclose_with_abs_tol(lhs, constraint.rhs)
-                )
-                or (
-                    constraint.sense == ConstraintSense.GE
-                    and lhs < constraint.rhs
-                    and not _isclose_with_abs_tol(lhs, constraint.rhs)
-                )
-                or (
-                    constraint.sense == ConstraintSense.EQ
-                    and not _isclose_with_abs_tol(lhs, constraint.rhs)
-                )
-            ):
-                violated_constraints.append(constraint)
-
+        violated_variables = [self.get_variable(int(i)) for i in np.flatnonzero(~var_ok[0])]
+        violated_constraints = [constraints[int(j)] for j in np.flatnonzero(~con_ok[0])]
         feasible = not violated_variables and not violated_constraints
 
         return feasible, violated_variables, violated_constraints
 
-    def is_feasible(self, x: list[float] | np.ndarray) -> bool:
+    def is_feasible(self, x: list[float] | np.ndarray) -> bool | np.ndarray:
         """Returns whether a solution is feasible or not.
 
-        Args:
-            x: a solution value, such as returned in an optimizer result.
+        Bounds and constraints are checked with the same tolerance for 1-D and 2-D input,
+        that of ``math.isclose(a, b, abs_tol=1e-9)``, so ``is_feasible(x)[i]`` always equals
+        ``is_feasible(x[i])``. A solution containing NaN is never feasible.
 
+        Args:
+            x: a solution value, such as returned in an optimizer result. If ``x`` is
+                2-D of shape ``(n_samples, n_vars)``, feasibility is evaluated for each
+                row at once.
 
         Returns:
-            ``True`` if the solution provided is feasible otherwise ``False``.
+            ``True``/``False`` for 1-D input, or a 1-D boolean array of ``n_samples``
+            values for 2-D input.
 
+        Raises:
+            OptimizationError: If the input ``x`` is neither 1-D nor 2-D, or its (last)
+                dimension does not match the number of problem variables.
         """
-        feasible, _, _ = self.get_feasibility_info(x)
+        x_arr = self._solution_as_array(x, allowed_ndims=(1, 2))
+        batch = x_arr if x_arr.ndim == 2 else x_arr[np.newaxis, :]
+        var_ok, con_ok = self._feasibility_masks(batch, self._all_constraints())
+        feasible = cast(ndarray, var_ok.all(axis=1) & con_ok.all(axis=1))
+        return feasible if x_arr.ndim == 2 else bool(feasible[0])
 
-        return feasible
+    def _all_constraints(self) -> list[Constraint]:
+        """Returns the linear, quadratic and higher-order constraints, in that order."""
+        return (
+            cast(list[Constraint], self._linear_constraints)
+            + cast(list[Constraint], self._quadratic_constraints)
+            + cast(list[Constraint], self._higher_order_constraints)
+        )
+
+    def _solution_as_array(
+        self, x: list[float] | np.ndarray, allowed_ndims: tuple[int, ...]
+    ) -> np.ndarray:
+        """Converts a solution to a float array and checks its shape.
+
+        Args:
+            x: The solution, or a 2-D batch of solutions with one per row.
+            allowed_ndims: The accepted numbers of dimensions of ``x``.
+
+        Returns:
+            ``x`` as a float array.
+
+        Raises:
+            OptimizationError: If ``x`` has a number of dimensions not in ``allowed_ndims``,
+                or its last dimension does not match the number of problem variables.
+        """
+        x_arr = np.asarray(x, dtype=np.float64)
+        if x_arr.ndim not in allowed_ndims:
+            raise OptimizationError(
+                f"The solution `x` must be {' or '.join(f'{d}-D' for d in allowed_ndims)}, "
+                f"but it is {x_arr.ndim}-D."
+            )
+        if x_arr.shape[-1] != self.get_num_vars():
+            raise OptimizationError(
+                f"The size of solution `x`: {x_arr.shape[-1]}, does not match the number of "
+                f"problem variables: {self.get_num_vars()}"
+            )
+        return x_arr
+
+    def _feasibility_masks(
+        self, x_arr: np.ndarray, constraints: list[Constraint]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Checks the variable bounds and the constraints for a batch of solutions.
+
+        Args:
+            x_arr: A 2-D array of shape ``(n_samples, n_vars)``, one solution per row.
+            constraints: The constraints to check, e.g. from :meth:`_all_constraints`.
+
+        Returns:
+            A boolean array of shape ``(n_samples, n_vars)`` that is ``True`` where a variable
+            is within its bounds, and a boolean array of shape
+            ``(n_samples, len(constraints))`` that is ``True`` where a constraint holds.
+        """
+        lowerbounds = np.array([v.lowerbound for v in self.variables], dtype=float)
+        upperbounds = np.array([v.upperbound for v in self.variables], dtype=float)
+        var_ok = _or_isclose(x_arr >= lowerbounds, x_arr, lowerbounds) & _or_isclose(
+            x_arr <= upperbounds, x_arr, upperbounds
+        )
+
+        con_ok = np.empty((x_arr.shape[0], len(constraints)), dtype=bool)
+        for j, constraint in enumerate(constraints):
+            lhs = np.asarray(constraint.evaluate(x_arr))
+            if constraint.sense == ConstraintSense.LE:
+                exact_ok = lhs <= constraint.rhs
+            elif constraint.sense == ConstraintSense.GE:
+                exact_ok = lhs >= constraint.rhs
+            else:
+                exact_ok = lhs == constraint.rhs
+            con_ok[:, j] = _or_isclose(exact_ok, lhs, constraint.rhs)
+
+        return var_ok, con_ok
 
     @staticmethod
     def _check_name(name: str, name_type: str) -> None:

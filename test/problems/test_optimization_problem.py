@@ -1,6 +1,6 @@
 # This code is a Qiskit project.
 #
-# (C) Copyright IBM 2025.
+# (C) Copyright IBM 2025, 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
 # obtain a copy of this license in the LICENSE.txt file in the root directory
@@ -391,6 +391,30 @@ def test_minimize_large_nonempty_quadratic_default_warns():
     op.binary_var_list(501)
     with pytest.warns(UserWarning, match="defaulted to Representation.DENSE"):
         op.minimize(quadratic={(0, 1): 1.0})
+
+
+def test_linear_constraint_batched_evaluate(op3):
+    """LinearConstraint.evaluate() on 2-D x matches a per-row loop."""
+    con = op3.linear_constraint(linear={0: 2.0, 1: -1.0}, sense="<=", rhs=10.0)
+    rng = np.random.default_rng(1)
+    x_batch = rng.random((5, 3))
+    batched = con.evaluate(x_batch)
+    looped = np.array([con.evaluate(row) for row in x_batch])
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_quadratic_constraint_batched_evaluate(op3):
+    """QuadraticConstraint.evaluate() on 2-D x matches a per-row loop."""
+    con = op3.quadratic_constraint(
+        linear={0: 2.0}, quadratic={(1, 2): 3.0, (0, 0): -1.0}, sense="<=", rhs=10.0
+    )
+    rng = np.random.default_rng(2)
+    x_batch = rng.random((5, 3))
+    batched = con.evaluate(x_batch)
+    looped = np.array([con.evaluate(row) for row in x_batch])
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
 
 
 class TestOptimizationProblem(OptimizationTestCase):
@@ -1323,6 +1347,41 @@ class TestOptimizationProblem(OptimizationTestCase):
             self.assertFalse(feasible)
             self.assertEqual(["x"], [v.name for v in variables])
 
+    def test_feasibility_batched(self):
+        """Tests is_feasible() with a 2-D batch of candidate solutions."""
+        q_p = OptimizationProblem("test")
+        _ = q_p.continuous_var(-1, 1, "x")
+        _ = q_p.continuous_var(-10, 10, "y")
+        q_p.minimize(linear={"x": 1, "y": 1})
+        q_p.linear_constraint({"x": 1, "y": 1}, "<=", 10, "c0")
+        q_p.linear_constraint({"x": 1, "y": 1}, ">=", -10, "c1")
+        q_p.linear_constraint({"x": 1, "y": 1}, "==", 5, "c2")
+        q_p.quadratic_constraint({"y": 1}, {("x", "x"): 1}, "<=", 10, "c3")
+        q_p.quadratic_constraint({"y": 1}, {("x", "x"): 1}, ">=", 5, "c4")
+        q_p.quadratic_constraint(None, {("x", "x"): 1, ("y", "y"): 1}, "==", 25, "c5")
+
+        x_batch = np.array([[0, 5], [1, 10], [1, -12], [1, 5], [5, 0], [1, 1], [0, 0]])
+        expected = np.array([True, False, False, False, False, False, False])
+        np.testing.assert_array_equal(q_p.is_feasible(x_batch), expected)
+
+        with self.assertRaises(OptimizationError):
+            q_p.is_feasible(np.zeros((2, 5)))
+
+    def test_feasibility_batched_with_higher_order_constraint(self):
+        """Tests is_feasible() on a batch when the problem has a higher-order constraint."""
+        q_p = OptimizationProblem("test")
+        q_p.binary_var("x")
+        q_p.binary_var("y")
+        q_p.binary_var("z")
+        q_p.minimize(linear={"x": 1, "y": 1, "z": 1})
+        q_p.higher_order_constraint(
+            linear={}, quadratic={}, higher_order={3: {(0, 1, 2): 1.0}}, sense="<=", rhs=0
+        )
+
+        x_batch = np.array([[1, 1, 1], [1, 1, 0], [0, 0, 0]])
+        expected = np.array([False, True, True])
+        np.testing.assert_array_equal(q_p.is_feasible(x_batch), expected)
+
     def test_empty_name(self):
         """Test empty names"""
 
@@ -1464,6 +1523,155 @@ class TestOptimizationProblem(OptimizationTestCase):
             "<OptimizationProblem: minimize 0.5*x^2 - y*z + x - y + 10*z + 1, "
             "3 variables, 6 constraints, 'my problem'>",
         )
+
+
+@pytest.mark.parametrize(
+    "sense,rhs,x_val,expected",
+    [
+        ("<=", 0.0, 5e-10, True),
+        ("<=", 0.0, 1e-6, False),
+        (">=", 0.0, -5e-10, True),
+        (">=", 0.0, -1e-6, False),
+        ("==", 0.0, 5e-10, True),
+        ("==", 0.0, -5e-10, True),
+        ("==", 0.0, 1e-6, False),
+        ("<=", 5.0, 5 + 5e-10, True),
+        ("<=", 5.0, 5 + 1e-6, False),
+        (">=", 5.0, 5 - 5e-10, True),
+        (">=", 5.0, 5 - 1e-6, False),
+        ("==", 5.0, 5 + 5e-10, True),
+        ("==", 5.0, 5 - 5e-10, True),
+        ("==", 5.0, 5 + 1e-6, False),
+        # the relative tolerance dominates for large right-hand sides
+        ("==", 1e9, 1e9 + 0.5, True),
+        ("==", 1e9, 1e9 + 2.0, False),
+    ],
+)
+def test_feasibility_constraint_tolerance_1d_matches_2d(sense, rhs, x_val, expected):
+    """Near-boundary constraint checks give the same answer for 1-D and 2-D input."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(-INFINITY, INFINITY, "x")
+    q_p.linear_constraint({"x": 1}, sense, rhs)
+
+    assert q_p.is_feasible([x_val]) is expected
+    np.testing.assert_array_equal(q_p.is_feasible(np.array([[x_val]])), [expected])
+
+
+@pytest.mark.parametrize(
+    "x_val,expected",
+    [
+        (-5e-10, True),
+        (-1e-6, False),
+        (5 + 5e-10, True),
+        (5 + 1e-6, False),
+    ],
+)
+def test_feasibility_bound_tolerance_1d_matches_2d(x_val, expected):
+    """Near-boundary variable-bound checks give the same answer for 1-D and 2-D input."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 5, "x")
+
+    assert q_p.is_feasible([x_val]) is expected
+    np.testing.assert_array_equal(q_p.is_feasible(np.array([[x_val]])), [expected])
+
+
+def test_feasibility_batched_matches_per_row():
+    """is_feasible(X)[i] equals is_feasible(X[i]) and get_feasibility_info(X[i]) for each row."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(-2, 2, "x")
+    q_p.continuous_var(-2, 2, "y")
+    q_p.continuous_var(0, 2, "z")
+    q_p.linear_constraint({"x": 1, "y": 1}, "<=", 1)
+    q_p.linear_constraint({"x": 1, "z": -1}, ">=", -1)
+    q_p.linear_constraint({"y": 1, "z": 1}, "==", 0)
+    q_p.quadratic_constraint({"x": 1}, {("y", "y"): 1}, "<=", 3)
+    q_p.higher_order_constraint(higher_order={3: {(0, 1, 2): 1.0}}, sense=">=", rhs=0)
+
+    rng = np.random.default_rng(1234)
+    # integer points land exactly on many boundaries; the noise straddles the tolerance
+    x_batch = rng.integers(-3, 4, size=(300, 3)).astype(float)
+    x_batch += rng.choice([0.0, 5e-10, -5e-10, 1e-6], size=x_batch.shape)
+
+    batched = q_p.is_feasible(x_batch)
+    per_row = [q_p.is_feasible(row) for row in x_batch]
+    info = [q_p.get_feasibility_info(row)[0] for row in x_batch]
+
+    assert batched.dtype == bool
+    np.testing.assert_array_equal(batched, per_row)
+    np.testing.assert_array_equal(batched, info)
+    assert batched.any()
+    assert not batched.all()
+
+
+def test_feasibility_batched_empty_batch():
+    """An empty (0, n_vars) batch returns an empty boolean array."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 1, "x")
+    q_p.linear_constraint({"x": 1}, "<=", 1)
+
+    result = q_p.is_feasible(np.empty((0, 1)))
+    assert result.shape == (0,)
+    assert result.dtype == bool
+
+
+def test_feasibility_batched_without_constraints():
+    """Without constraints, only the variable bounds decide feasibility."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 1, "x")
+    q_p.integer_var(-2, 2, "y")
+
+    x_batch = np.array([[0.5, 0], [1.5, 0], [0.5, 3], [1, -2]])
+    np.testing.assert_array_equal(q_p.is_feasible(x_batch), [True, False, False, True])
+
+
+@pytest.mark.parametrize("bad_value", [np.nan, np.inf, -np.inf])
+def test_feasibility_non_finite_is_infeasible(bad_value):
+    """NaN and infinite values are infeasible, in both 1-D and 2-D, even with bounds of ±INFINITY."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(-INFINITY, INFINITY, "x")
+    q_p.continuous_var(0, 1, "y")
+
+    assert q_p.is_feasible([bad_value, 0.5]) is False
+    np.testing.assert_array_equal(q_p.is_feasible(np.array([[bad_value, 0.5]])), [False])
+    feasible, variables, constraints = q_p.get_feasibility_info([bad_value, 0.5])
+    assert not feasible
+    assert [v.name for v in variables] == ["x"]
+    assert constraints == []
+
+
+def test_feasibility_return_types():
+    """1-D input returns a Python bool; 2-D input returns a boolean ndarray."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 1, "x")
+
+    assert type(q_p.is_feasible([0.5])) is bool  # pylint: disable=unidiomatic-typecheck
+    assert type(q_p.is_feasible(np.array([0.5]))) is bool  # pylint: disable=unidiomatic-typecheck
+    result = q_p.is_feasible(np.array([[0.5], [2.0]]))
+    assert isinstance(result, np.ndarray)
+    np.testing.assert_array_equal(result, [True, False])
+
+
+@pytest.mark.parametrize("x", [0.5, np.zeros((1, 1, 1))])
+def test_is_feasible_rejects_unsupported_ndim(x):
+    """is_feasible() accepts only 1-D and 2-D input."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 1, "x")
+
+    with pytest.raises(OptimizationError, match="must be 1-D or 2-D"):
+        q_p.is_feasible(x)
+
+
+def test_get_feasibility_info_rejects_batch():
+    """get_feasibility_info() reports violations for one solution, so it accepts only 1-D."""
+    q_p = OptimizationProblem()
+    q_p.continuous_var(0, 1, "x")
+
+    with pytest.raises(OptimizationError, match="must be 1-D"):
+        q_p.get_feasibility_info(np.zeros((2, 1)))
+    with pytest.raises(OptimizationError, match="must be 1-D"):
+        q_p.get_feasibility_info(np.zeros((1, 1, 1)))
+    with pytest.raises(OptimizationError, match="does not match the number"):
+        q_p.get_feasibility_info([0.5, 0.5])
 
 
 if __name__ == "__main__":

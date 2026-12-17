@@ -253,3 +253,57 @@ def test_repr_and_str():
     expr = MAKE_INSTANCE([1.0, 0.0, -2.0, 0.0], nvars=4)
     assert "LinearExpression" in repr(expr)
     assert isinstance(str(expr), str)
+
+
+# ---------- batched (2-D) evaluate ----------
+@pytest.mark.parametrize("representation", list(REPRESENTATION_TO_TYPE))
+def test_batched_evaluate_matches_looped_scalar(representation):
+    n = 4
+    coeffs = [1.0, 2.0, 3.0, 4.0]
+    expr = MAKE_INSTANCE(coeffs, nvars=n, representation=representation)
+
+    rng = np.random.default_rng(42)
+    x_batch = rng.random((5, n))
+
+    batched = expr.evaluate(x_batch)
+    looped = np.array([expr.evaluate(row) for row in x_batch])
+
+    assert isinstance(batched, np.ndarray)
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
+
+
+@pytest.mark.parametrize("representation", list(REPRESENTATION_TO_TYPE))
+def test_batched_evaluate_single_sample_matches_1d(representation):
+    n = 4
+    coeffs = [1.0, 2.0, 3.0, 4.0]
+    expr = MAKE_INSTANCE(coeffs, nvars=n, representation=representation)
+
+    x = np.array([0.5, 1.5, -1.0, 2.0])
+    batched = expr.evaluate(x.reshape(1, n))
+    assert batched.shape == (1,)
+    assert batched[0] == pytest.approx(expr.evaluate(x))
+
+
+@pytest.mark.parametrize("representation", list(REPRESENTATION_TO_TYPE))
+@pytest.mark.parametrize("n_samples", [0, 1, 5])
+def test_batched_evaluate_gradient_matches_looped(representation, n_samples):
+    n = 4
+    expr = MAKE_INSTANCE([1.0, 2.0, -3.0, 4.0], nvars=n, representation=representation)
+    x_batch = np.random.default_rng(42).random((n_samples, n))
+
+    grad = expr.evaluate_gradient(x_batch)
+
+    assert grad.shape == (n_samples, n)
+    assert grad.dtype == np.float64
+    np.testing.assert_array_equal(
+        grad, np.array([expr.evaluate_gradient(row) for row in x_batch]).reshape(n_samples, n)
+    )
+
+
+def test_batched_evaluate_gradient_is_writable():
+    expr = MAKE_INSTANCE([1.0, 2.0, -3.0, 4.0], nvars=4)
+    grad = expr.evaluate_gradient(np.zeros((2, 4)))
+    grad[0, 0] = 10.0
+    np.testing.assert_array_equal(grad[1], [1.0, 2.0, -3.0, 4.0])
+    np.testing.assert_array_equal(expr.to_array(), [1.0, 2.0, -3.0, 4.0])

@@ -239,15 +239,17 @@ class LinearExpression(OptimizationProblemElement):
             return {self.optimization_problem.variables[k].name: v for k, v in items}
         return dict(items)
 
-    def evaluate(self, x: ndarray | list | dict[int | str, float]) -> float:
+    def evaluate(self, x: ndarray | list | dict[int | str, float]) -> float | ndarray:
         """Evaluate the linear expression for given variables.
 
         Args:
-            x: The values of the variables to be evaluated.
+            x: The values of the variables to be evaluated. If ``x`` is 2-D of shape
+                ``(n_samples, n_vars)``, the expression is evaluated for each row at once.
 
 
         Returns:
-            The value of the linear expression given the variable values.
+            The value of the linear expression given the variable values. A scalar for 1-D
+            input, or a 1-D array of ``n_samples`` values for 2-D input.
         """
         x_arr: ndarray
         if isinstance(x, dict):
@@ -260,25 +262,34 @@ class LinearExpression(OptimizationProblemElement):
         else:
             x_arr = np.asarray(x, dtype=np.float64)
 
+        if x_arr.ndim == 2:
+            # one matmul for the whole batch, no Python loop over samples
+            return cast(ndarray, x_arr @ self.coefficients)
+
         # compute the dot-product of the input and the linear coefficients
         val = self.coefficients @ x_arr
 
         # return the result
         return float(val)
 
-    # pylint: disable=unused-argument
     def evaluate_gradient(self, x: ndarray | list | dict[int | str, float]) -> ndarray:
         """Evaluate the gradient of the linear expression for given variables.
 
         Args:
-            x: The values of the variables to be evaluated.
+            x: The values of the variables to be evaluated. If ``x`` is 2-D of shape
+                ``(n_samples, n_vars)``, the gradient is returned for each row.
 
 
         Returns:
             The value of the gradient of the linear expression given the variable values.
+            Shape ``(n_vars,)`` for 1-D input, or ``(n_samples, n_vars)`` for 2-D input.
         """
-        # extract the coefficients as array and return it
-        return self.to_array()
+        # the gradient is the coefficient vector, whatever the values of x
+        grad = self.to_array()
+        if not isinstance(x, dict) and np.ndim(x) == 2:
+            # one writable row per sample, not a read-only broadcast view
+            return np.tile(grad, (len(x), 1))
+        return grad
 
     @property
     def bounds(self) -> ExpressionBounds:

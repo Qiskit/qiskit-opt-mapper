@@ -1,6 +1,6 @@
 # This code is a Qiskit project.
 #
-# (C) Copyright IBM 2025.
+# (C) Copyright IBM 2025, 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
 # obtain a copy of this license in the LICENSE.txt file in the root directory
@@ -64,6 +64,66 @@ def test_evaluate_and_gradient(op3):
     # ∂/∂x2: 3*(x0*x1) = 6
     g = expr.evaluate_gradient(x)
     assert np.allclose(g, np.array([5.0, -13.0, 6.0]))
+
+
+def test_batched_evaluate_loops_scalar(op3):
+    """2-D x loops the scalar evaluate() per sample row (not vectorized, per spec)."""
+    expr = HigherOrderExpression(
+        op3,
+        coefficients={
+            (0, 0, 1): 2.0,
+            (0, 1, 2): 3.0,
+            (1, 1, 1): -5.0,
+        },
+    )
+    x_batch = np.array([[2.0, 1.0, -1.0], [1.0, 2.0, 3.0]])
+
+    batched = expr.evaluate(x_batch)
+    looped = np.array([expr.evaluate(row) for row in x_batch])
+    assert batched.shape == (2,)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_batched_evaluate_gradient_loops_scalar(op3):
+    """2-D x loops the scalar evaluate_gradient() per sample row (not vectorized, per spec)."""
+    expr = HigherOrderExpression(
+        op3,
+        coefficients={
+            (0, 0, 1): 2.0,
+            (0, 1, 2): 3.0,
+            (1, 1, 1): -5.0,
+        },
+    )
+    x_batch = np.array([[2.0, 1.0, -1.0], [1.0, 2.0, 3.0]])
+
+    batched = expr.evaluate_gradient(x_batch)
+    looped = np.array([expr.evaluate_gradient(row) for row in x_batch])
+    assert batched.shape == (2, 3)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_batched_empty_batch_keeps_shapes(op3):
+    """An empty (0, n_vars) batch returns (0,) values and a (0, n_vars) gradient."""
+    expr = HigherOrderExpression(op3, coefficients={(0, 1, 2): 3.0})
+    x_batch = np.empty((0, 3))
+
+    values = expr.evaluate(x_batch)
+    grads = expr.evaluate_gradient(x_batch)
+    assert values.shape == (0,)
+    assert values.dtype == np.float64
+    assert grads.shape == (0, 3)
+    assert grads.dtype == np.float64
+
+
+def test_batched_evaluate_accepts_nested_list(op3):
+    """A list of lists is treated as a 2-D batch, same as the equivalent ndarray."""
+    expr = HigherOrderExpression(op3, coefficients={(0, 0, 1): 2.0, (0, 1, 2): 3.0})
+    x_batch = [[2.0, 1.0, -1.0], [1.0, 2.0, 3.0]]
+
+    np.testing.assert_allclose(expr.evaluate(x_batch), expr.evaluate(np.array(x_batch)))
+    np.testing.assert_allclose(
+        expr.evaluate_gradient(x_batch), expr.evaluate_gradient(np.array(x_batch))
+    )
 
 
 def test_bounds_bruteforce():
