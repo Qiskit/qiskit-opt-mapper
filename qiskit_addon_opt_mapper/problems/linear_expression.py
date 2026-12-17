@@ -272,19 +272,24 @@ class LinearExpression(OptimizationProblemElement):
         # return the result
         return float(val)
 
-    # pylint: disable=unused-argument
     def evaluate_gradient(self, x: ndarray | list | dict[int | str, float]) -> ndarray:
         """Evaluate the gradient of the linear expression for given variables.
 
         Args:
-            x: The values of the variables to be evaluated.
+            x: The values of the variables to be evaluated. If ``x`` is 2-D of shape
+                ``(n_samples, n_vars)``, the gradient is returned for each row.
 
 
         Returns:
             The value of the gradient of the linear expression given the variable values.
+            Shape ``(n_vars,)`` for 1-D input, or ``(n_samples, n_vars)`` for 2-D input.
         """
-        # extract the coefficients as array and return it
-        return self.to_array()
+        # the gradient is the coefficient vector, whatever the values of x
+        grad = self.to_array()
+        if not isinstance(x, dict) and np.ndim(x) == 2:
+            # one writable row per sample, not a read-only broadcast view
+            return np.tile(grad, (len(x), 1))
+        return grad
 
     @property
     def bounds(self) -> ExpressionBounds:

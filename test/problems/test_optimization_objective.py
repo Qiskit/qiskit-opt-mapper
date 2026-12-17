@@ -384,6 +384,16 @@ def test_evaluate_scalar_input_raises_optimization_error(obj, x):
         obj.evaluate_gradient(x)
 
 
+def test_evaluate_scalar_input_raises_for_problem_without_variables():
+    """A 0-D input fails the shape guard even when the problem has no variables."""
+    op = OptimizationProblem()
+    op.minimize()
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        op.objective.evaluate(1.0)
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        op.objective.evaluate_gradient(1.0)
+
+
 def test_batched_evaluate_empty_batch(op3):
     """An empty (0, n_vars) batch returns empty results with the batched shapes."""
     obj = OptimizationObjective(
@@ -395,8 +405,12 @@ def test_batched_evaluate_empty_batch(op3):
     )
     x_batch = np.empty((0, 3))
 
-    assert obj.evaluate(x_batch).shape == (0,)
-    assert obj.evaluate_gradient(x_batch).shape == (0, 3)
+    values = obj.evaluate(x_batch)
+    grad = obj.evaluate_gradient(x_batch)
+    assert values.shape == (0,)
+    assert values.dtype == np.float64
+    assert grad.shape == (0, 3)
+    assert grad.dtype == np.float64
 
 
 def test_non_printable_name_warns():

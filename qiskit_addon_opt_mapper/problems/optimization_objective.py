@@ -263,7 +263,12 @@ class OptimizationObjective(OptimizationProblemElement):
                 number of variables (a 0-D scalar ``x`` never matches).
         """
         n = self.optimization_problem.get_num_vars()
-        n_vars = n if isinstance(x, dict) else (np.shape(x)[-1] if np.ndim(x) else 0)
+        if isinstance(x, dict):
+            n_vars = n
+        elif np.ndim(x) == 0:
+            n_vars = -1  # a scalar never matches, even for a problem with no variables
+        else:
+            n_vars = np.shape(x)[-1]
         if (
             self.linear.coefficients.shape != (n,)
             or self.quadratic.coefficients.shape != (n, n)

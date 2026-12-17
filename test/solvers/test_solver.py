@@ -17,7 +17,13 @@ from qiskit_addon_opt_mapper.solvers.solver import OptimizationSolver
 
 
 def test_eigenvector_to_solutions_fval_is_python_float():
-    """Each SolutionSample built from an eigenvector carries a plain float fval."""
+    """Each SolutionSample built from an eigenvector carries a plain float fval.
+
+    This checks the ``SolutionSample.fval`` contract. It does not detect removal of the
+    ``float(...)`` cast in ``generate_solution``, since ``OptimizationObjective.evaluate``
+    already returns a ``float`` for 1-D input; the cast is there to narrow the
+    ``float | ndarray`` return type.
+    """
     qubo = OptimizationProblem()
     qubo.binary_var("x0")
     qubo.binary_var("x1")

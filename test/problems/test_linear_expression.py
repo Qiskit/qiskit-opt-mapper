@@ -283,3 +283,27 @@ def test_batched_evaluate_single_sample_matches_1d(representation):
     batched = expr.evaluate(x.reshape(1, n))
     assert batched.shape == (1,)
     assert batched[0] == pytest.approx(expr.evaluate(x))
+
+
+@pytest.mark.parametrize("representation", list(REPRESENTATION_TO_TYPE))
+@pytest.mark.parametrize("n_samples", [0, 1, 5])
+def test_batched_evaluate_gradient_matches_looped(representation, n_samples):
+    n = 4
+    expr = MAKE_INSTANCE([1.0, 2.0, -3.0, 4.0], nvars=n, representation=representation)
+    x_batch = np.random.default_rng(42).random((n_samples, n))
+
+    grad = expr.evaluate_gradient(x_batch)
+
+    assert grad.shape == (n_samples, n)
+    assert grad.dtype == np.float64
+    np.testing.assert_array_equal(
+        grad, np.array([expr.evaluate_gradient(row) for row in x_batch]).reshape(n_samples, n)
+    )
+
+
+def test_batched_evaluate_gradient_is_writable():
+    expr = MAKE_INSTANCE([1.0, 2.0, -3.0, 4.0], nvars=4)
+    grad = expr.evaluate_gradient(np.zeros((2, 4)))
+    grad[0, 0] = 10.0
+    np.testing.assert_array_equal(grad[1], [1.0, 2.0, -3.0, 4.0])
+    np.testing.assert_array_equal(expr.to_array(), [1.0, 2.0, -3.0, 4.0])
