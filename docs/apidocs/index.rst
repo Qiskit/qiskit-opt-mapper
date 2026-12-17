@@ -10,3 +10,4 @@
    qiskit_addon_opt_mapper.problems
    qiskit_addon_opt_mapper.solvers
    qiskit_addon_opt_mapper.translators
+   qiskit_addon_opt_mapper.utils.scalarization
