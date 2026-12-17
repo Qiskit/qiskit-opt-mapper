@@ -13,12 +13,13 @@
 """Base Optimization Problem."""
 
 import logging
+import os
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import Enum
 from math import isclose
-from typing import TypeAlias, TypeVar, cast
+from typing import IO, Any, TypeAlias, TypeVar, cast
 from warnings import warn
 
 import numpy as np
@@ -98,6 +99,7 @@ class BaseOptimizationProblem(ABC):
         self._name = ""
         self.name = name
         self._status = BaseOptimizationProblem.Status.VALID
+        self._metadata: dict[str, Any] = {}
 
         self._variables: list[Variable] = []
         self._variables_index: dict[str, int] = {}
@@ -150,6 +152,7 @@ class BaseOptimizationProblem(ABC):
         """
         self._name = ""
         self._status = BaseOptimizationProblem.Status.VALID
+        self._metadata = {}
 
         self._variables.clear()
         self._variables_index.clear()
@@ -239,6 +242,142 @@ class BaseOptimizationProblem(ABC):
                 not given, the default of :class:`QuadraticExpression` applies.
         """
 
+    def __eq__(self, other: object) -> bool:
+        """Compares two problems by value, exactly.
+
+        Two problems are equal if they have the same class, name, status, variables, objectives
+        and constraints, with identical numbers. The :attr:`metadata` and the internal storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored. Use
+        :meth:`isclose` to compare up to a numerical tolerance.
+        """
+        if not isinstance(other, BaseOptimizationProblem):
+            return NotImplemented
+        return self.isclose(other, rel_tol=0.0, abs_tol=0.0)
+
+    def __hash__(self) -> int:
+        """Hashes the class, name, status, variables, objectives and constraints.
+
+        The hash is consistent with :meth:`__eq__`, so it ignores the :attr:`metadata`, the storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` and zero coefficients.
+        Computing it costs time linear in the size of the problem.
+
+        Problems are mutable. Do not modify a problem while it is a member of a set or a key of a
+        dictionary, because its hash changes with its content.
+        """
+        # pylint: disable=cyclic-import
+        from ._comparison import problem_hash
+
+        return problem_hash(self)
+
+    def isclose(
+        self, other: "BaseOptimizationProblem", rel_tol: float = 1e-7, abs_tol: float = 1e-7
+    ) -> bool:
+        """Checks whether this problem equals ``other`` up to a numerical tolerance.
+
+        Everything that :meth:`__eq__` compares is compared here, but numbers (coefficients,
+        constants, bounds and right-hand sides) ``x`` and ``y`` are considered equal if
+        ``|x - y| <= max(rel_tol * max(|x|, |y|), abs_tol)``, as in :func:`math.isclose`. A
+        coefficient that is missing from one problem counts as zero. Names, senses and types must
+        match exactly. The :attr:`metadata` and the internal storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored.
+
+        Args:
+            other: The problem to compare with.
+            rel_tol: The relative tolerance.
+            abs_tol: The absolute tolerance.
+
+        Returns:
+            ``True`` if the problems are equal up to the tolerance, ``False`` otherwise,
+            including if ``other`` is not a problem of the same class.
+        """
+        if not isinstance(other, BaseOptimizationProblem):
+            return False
+        # pylint: disable=cyclic-import
+        from ._comparison import problems_isclose
+
+        return problems_isclose(self, other, rel_tol, abs_tol)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serializes this problem into a JSON-compatible dictionary.
+
+        The dictionary contains the problem type, name, status, metadata, variables,
+        objectives and all constraints. See :mod:`qiskit_addon_opt_mapper.utils.serialization`
+        for the schema.
+
+        Returns:
+            A dictionary from which :meth:`from_dict` rebuilds an equal problem.
+
+        Raises:
+            OptimizationError: if a number is not finite or the metadata is not
+                JSON-serializable.
+        """
+        # pylint: disable=cyclic-import
+        from ..utils.serialization import problem_to_dict
+
+        return problem_to_dict(self)
+
+    @classmethod
+    def from_dict(cls: type[_T], data: dict[str, Any]) -> _T:
+        """Rebuilds a problem from a dictionary created by :meth:`to_dict`.
+
+        Called on :class:`BaseOptimizationProblem`, the class is chosen from the ``type`` field
+        of ``data``. Called on a concrete class, the ``type`` field must match it.
+
+        Args:
+            data: The serialized problem.
+
+        Returns:
+            The reconstructed problem.
+
+        Raises:
+            OptimizationError: if ``data`` is malformed, has an unsupported format or version,
+                or does not describe a problem of this class.
+        """
+        # pylint: disable=cyclic-import
+        from ..utils.serialization import problem_from_dict
+
+        return cast(_T, problem_from_dict(data, cls))
+
+    def to_json(self, filepath_or_buffer: str | os.PathLike | IO[str] | None = None) -> str | None:
+        """Serializes this problem to JSON.
+
+        Args:
+            filepath_or_buffer: A file path or a writable text file object. If ``None``, the
+                JSON string is returned.
+
+        Returns:
+            The JSON string if ``filepath_or_buffer`` is ``None``, otherwise ``None``.
+
+        Raises:
+            OptimizationError: if a number is not finite or the metadata is not
+                JSON-serializable.
+        """
+        # pylint: disable=cyclic-import
+        from ..utils.serialization import problem_to_json
+
+        return problem_to_json(self, filepath_or_buffer)
+
+    @classmethod
+    def from_json(cls: type[_T], json_str_or_filepath: str | os.PathLike | IO[str]) -> _T:
+        """Rebuilds a problem from JSON created by :meth:`to_json`.
+
+        Args:
+            json_str_or_filepath: A JSON string, a path to a JSON file, or a readable text file
+                object. A string is read as JSON if its first non-blank character is ``{``, and
+                as a path otherwise.
+
+        Returns:
+            The reconstructed problem.
+
+        Raises:
+            OptimizationError: if the JSON is invalid or does not describe a problem of this
+                class.
+        """
+        # pylint: disable=cyclic-import
+        from ..utils.serialization import problem_from_json
+
+        return cast(_T, problem_from_json(json_str_or_filepath, cls))
+
     def _new_empty(self: _T) -> _T:
         """Creates an empty problem of the same class and with the same name.
 
@@ -265,6 +404,33 @@ class BaseOptimizationProblem(ABC):
         """
         self._check_name(name, "Problem")
         self._name = name
+
+    @property
+    def metadata(self) -> dict[str, Any]:
+        """Free-form metadata attached to the problem.
+
+        It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
+        JSON-serializable at that point. It does not take part in ``==``, :meth:`isclose` or
+        ``hash()``, and it is not touched by any converter or solver.
+
+        Returns:
+            The metadata dictionary.
+        """
+        return self._metadata
+
+    @metadata.setter
+    def metadata(self, metadata: dict[str, Any]) -> None:
+        """Sets the metadata of the problem.
+
+        Args:
+            metadata: The metadata dictionary.
+
+        Raises:
+            OptimizationError: if ``metadata`` is not a dictionary.
+        """
+        if not isinstance(metadata, dict):
+            raise OptimizationError(f"metadata must be a dict, got {type(metadata).__name__}")
+        self._metadata = metadata
 
     @property
     def status(self) -> OptimizationProblemStatus:

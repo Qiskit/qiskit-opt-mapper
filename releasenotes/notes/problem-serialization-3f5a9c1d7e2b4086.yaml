@@ -1,0 +1,37 @@
+---
+features:
+  - |
+    Added serialization of optimization problems.
+    :meth:`~qiskit_addon_opt_mapper.BaseOptimizationProblem.to_dict` and
+    :meth:`~qiskit_addon_opt_mapper.BaseOptimizationProblem.to_json` serialize an
+    :class:`~qiskit_addon_opt_mapper.OptimizationProblem` or a
+    :class:`~qiskit_addon_opt_mapper.MultiObjectiveProblem`, including its name, status,
+    metadata, variables, objectives (names, senses, constants and linear, quadratic and
+    higher-order terms) and linear, quadratic and higher-order constraints. The matching class
+    methods ``from_dict()`` and ``from_json()`` rebuild the problem. Called on
+    ``BaseOptimizationProblem`` they choose the class from the serialized data, and called on a
+    concrete class they raise an :class:`~qiskit_addon_opt_mapper.OptimizationError` if the data
+    describes the other class. ``to_json()`` accepts a file path or a file object and otherwise
+    returns the JSON string, and ``from_json()`` accepts a JSON string, a file path or a file
+    object. The schema is described in :mod:`qiskit_addon_opt_mapper.utils.serialization`.
+  - |
+    Added the ``metadata`` attribute to :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem`,
+    a dictionary for free-form, JSON-serializable data that is stored by ``to_dict()`` and
+    ``to_json()``. It does not take part in ``==``, ``isclose()`` or ``hash()``.
+  - |
+    :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem` now defines ``==``. Two problems are
+    equal if they have the same class, name, status, variables, objectives and
+    constraints with identical numbers. The ``metadata`` and the internal storage
+    :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored, so a problem stored
+    with sparse coefficients equals the same problem stored with dense ones. Problems stay
+    hashable, and the hash is consistent with ``==``.
+  - |
+    Added :meth:`~qiskit_addon_opt_mapper.BaseOptimizationProblem.isclose`, which compares two
+    problems like ``==`` but accepts numerical differences within ``rel_tol`` and ``abs_tol``
+    (both ``1e-7`` by default), as in :func:`math.isclose`.
+upgrade:
+  - |
+    Optimization problems now compare and hash by content instead of by identity. Two separately
+    built problems with the same content are equal and share a hash, so they collapse into one
+    element of a ``set`` or one key of a ``dict``. The hash changes if a problem is modified, so
+    do not modify a problem while it is a member of a set or a key of a dictionary.
