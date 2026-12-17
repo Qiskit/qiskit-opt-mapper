@@ -300,6 +300,119 @@ def test_linear_quadratic_setters_preserve_representation(op3, linear_rep, quadr
     assert obj.quadratic.to_dict() == {(1, 2): 4.0}
 
 
+def test_batched_evaluate_matches_looped_scalar(op3):
+    """evaluate() on 2-D x returns one value per row, matching a per-row loop."""
+    linear = {0: 1.5, 1: -2.0}
+    quadratic = {(2, 2): 3.0}
+    higher_orders = {3: {(0, 0, 1): 2.0}}
+    obj = OptimizationObjective(
+        optimization_problem=op3,
+        linear=linear,
+        quadratic=quadratic,
+        higher_order=higher_orders,
+        sense=ObjSense.MINIMIZE,
+    )
+
+    rng = np.random.default_rng(7)
+    x_batch = rng.random((5, 3))
+
+    batched = obj.evaluate(x_batch)
+    looped = np.array([obj.evaluate(row) for row in x_batch])
+
+    assert isinstance(batched, np.ndarray)
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_batched_evaluate_gradient_matches_looped_scalar(op3):
+    """evaluate_gradient() on 2-D x returns one gradient row per sample."""
+    linear = {0: 1.5, 1: -2.0}
+    quadratic = {(2, 2): 3.0}
+    higher_orders = {3: {(0, 0, 1): 2.0}}
+    obj = OptimizationObjective(
+        optimization_problem=op3,
+        linear=linear,
+        quadratic=quadratic,
+        higher_order=higher_orders,
+        sense=ObjSense.MINIMIZE,
+    )
+
+    rng = np.random.default_rng(8)
+    x_batch = rng.random((5, 3))
+
+    batched = obj.evaluate_gradient(x_batch)
+    looped = np.array([obj.evaluate_gradient(row) for row in x_batch])
+
+    assert batched.shape == (5, 3)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_batched_evaluate_single_sample_matches_1d(op3):
+    obj = OptimizationObjective(optimization_problem=op3, linear={0: 1.0}, sense=ObjSense.MINIMIZE)
+    x = np.array([1.0, 2.0, 3.0])
+    batched = obj.evaluate(x.reshape(1, 3))
+    assert batched.shape == (1,)
+    assert batched[0] == pytest.approx(obj.evaluate(x))
+
+
+def test_evaluate_shape_guard_fires_for_stale_quadratic_only(op3):
+    """The guard catches a stale quadratic even when the linear part has the right size."""
+    obj = OptimizationObjective(
+        optimization_problem=op3,
+        linear={0: 1.0},
+        quadratic={(1, 2): 2.0},
+        sense=ObjSense.MINIMIZE,
+    )
+    op3.integer_var(-10.0, 10.0, "x3")
+    obj.linear = {0: 1.0}  # rebuilt with the new variable count; quadratic stays (3, 3)
+    assert obj.linear.coefficients.shape == (4,)
+    assert obj.quadratic.coefficients.shape == (3, 3)
+
+    x = [1.0, 2.0, 3.0, 4.0]
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        obj.evaluate(x)
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        obj.evaluate_gradient(x)
+
+
+@pytest.mark.parametrize("x", [1.0, np.float64(1.0), np.array(1.0)])
+def test_evaluate_scalar_input_raises_optimization_error(obj, x):
+    """A 0-D input fails the shape guard instead of raising an IndexError."""
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        obj.evaluate(x)
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        obj.evaluate_gradient(x)
+
+
+def test_evaluate_scalar_input_raises_for_problem_without_variables():
+    """A 0-D input fails the shape guard even when the problem has no variables."""
+    op = OptimizationProblem()
+    op.minimize()
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        op.objective.evaluate(1.0)
+    with pytest.raises(OptimizationError, match="shape of the objective function"):
+        op.objective.evaluate_gradient(1.0)
+
+
+def test_batched_evaluate_empty_batch(op3):
+    """An empty (0, n_vars) batch returns empty results with the batched shapes."""
+    obj = OptimizationObjective(
+        optimization_problem=op3,
+        linear={0: 1.5, 1: -2.0},
+        quadratic={(2, 2): 3.0},
+        higher_order={3: {(0, 0, 1): 2.0}},
+        sense=ObjSense.MINIMIZE,
+    )
+    x_batch = np.empty((0, 3))
+
+    values = obj.evaluate(x_batch)
+    grad = obj.evaluate_gradient(x_batch)
+    assert values.shape == (0,)
+    assert values.dtype == np.float64
+    assert grad.shape == (0, 3)
+    assert grad.dtype == np.float64
+
+
 def test_non_printable_name_warns():
     """minimize/maximize emit a UserWarning for non-printable objective names."""
     p = OptimizationProblem()

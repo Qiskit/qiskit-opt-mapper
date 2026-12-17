@@ -1,6 +1,6 @@
 # This code is a Qiskit project.
 #
-# (C) Copyright IBM 2025.
+# (C) Copyright IBM 2025, 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
 # obtain a copy of this license in the LICENSE.txt file in the root directory
@@ -391,6 +391,30 @@ def test_minimize_large_nonempty_quadratic_default_warns():
     op.binary_var_list(501)
     with pytest.warns(UserWarning, match="defaulted to Representation.DENSE"):
         op.minimize(quadratic={(0, 1): 1.0})
+
+
+def test_linear_constraint_batched_evaluate(op3):
+    """LinearConstraint.evaluate() on 2-D x matches a per-row loop."""
+    con = op3.linear_constraint(linear={0: 2.0, 1: -1.0}, sense="<=", rhs=10.0)
+    rng = np.random.default_rng(1)
+    x_batch = rng.random((5, 3))
+    batched = con.evaluate(x_batch)
+    looped = np.array([con.evaluate(row) for row in x_batch])
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
+
+
+def test_quadratic_constraint_batched_evaluate(op3):
+    """QuadraticConstraint.evaluate() on 2-D x matches a per-row loop."""
+    con = op3.quadratic_constraint(
+        linear={0: 2.0}, quadratic={(1, 2): 3.0, (0, 0): -1.0}, sense="<=", rhs=10.0
+    )
+    rng = np.random.default_rng(2)
+    x_batch = rng.random((5, 3))
+    batched = con.evaluate(x_batch)
+    looped = np.array([con.evaluate(row) for row in x_batch])
+    assert batched.shape == (5,)
+    np.testing.assert_allclose(batched, looped)
 
 
 class TestOptimizationProblem(OptimizationTestCase):
