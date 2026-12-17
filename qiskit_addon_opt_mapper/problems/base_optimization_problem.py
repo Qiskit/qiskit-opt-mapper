@@ -73,7 +73,7 @@ def _or_isclose(exact_ok: ndarray, a: ndarray, b: ndarray | float) -> ndarray:
     failed = ~exact_ok
     result = exact_ok.copy()
     result[failed] = _isclose_with_abs_tol(a[failed], np.broadcast_to(b, a.shape)[failed])
-    return result
+    return cast(ndarray, result)
 
 
 CoeffLike = ndarray | dict[tuple[int | str, ...], float] | list
