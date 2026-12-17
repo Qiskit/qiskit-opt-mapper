@@ -23,9 +23,13 @@ import numpy as np
 def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
     """Generate an equidistant grid of weight vectors on the unit simplex.
 
-    The grid contains every vector whose entries are multiples of
-    ``1 / (num_points_per_axis - 1)``, are non-negative, and sum to one. The vertices of the
-    simplex (for example ``[1, 0, 0]``) are included.
+    The grid, known in the multi-objective literature as the Das-Dennis (or uniform
+    simplex-lattice) design, contains every vector whose entries are multiples of
+    ``1 / (num_points_per_axis - 1)``, are non-negative, and sum to one. That literature is
+    parameterized by the number of divisions ``H``, which equals ``num_points_per_axis - 1``
+    here. The vertices of the simplex (for example ``[1, 0, 0]``) are included. Row sums equal
+    one only up to floating-point rounding (for example ``0.1 + 0.2 + 0.7``), so compare them
+    with a tolerance rather than with ``==``.
 
     Rows are produced directly from integer compositions ("stars and bars"), so only the
     returned rows are ever built. The rows are in lexicographic ascending order, which is
@@ -69,14 +73,7 @@ def simplex_grid(num_objectives: int, num_points_per_axis: int) -> np.ndarray:
         dtype=np.int64,
         count=num_rows * num_bars,
     ).reshape(num_rows, num_bars)
-    boundaries = np.hstack(
-        [
-            np.full((num_rows, 1), -1, dtype=np.int64),
-            bar_positions,
-            np.full((num_rows, 1), divisions + num_bars, dtype=np.int64),
-        ]
-    )
-    compositions = np.diff(boundaries, axis=1) - 1
+    compositions = np.diff(bar_positions, axis=1, prepend=-1, append=divisions + num_bars) - 1
     return compositions / divisions
 
 
