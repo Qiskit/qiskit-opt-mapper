@@ -28,6 +28,7 @@ from scipy.sparse import spmatrix
 
 from ..exceptions import OptimizationError
 from ..infinity import INFINITY
+from .comparison import problem_hash, problems_isclose
 from .constraint import Constraint, ConstraintSense
 from .higher_order_constraint import HigherOrderConstraint
 from .linear_constraint import LinearConstraint
@@ -264,9 +265,6 @@ class BaseOptimizationProblem(ABC):
         Problems are mutable. Do not modify a problem while it is a member of a set or a key of a
         dictionary, because its hash changes with its content.
         """
-        # pylint: disable=cyclic-import
-        from ._comparison import problem_hash
-
         return problem_hash(self)
 
     def isclose(
@@ -292,9 +290,6 @@ class BaseOptimizationProblem(ABC):
         """
         if not isinstance(other, BaseOptimizationProblem):
             return False
-        # pylint: disable=cyclic-import
-        from ._comparison import problems_isclose
-
         return problems_isclose(self, other, rel_tol, abs_tol)
 
     def to_dict(self) -> dict[str, Any]:

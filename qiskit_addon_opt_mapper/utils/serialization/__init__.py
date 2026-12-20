@@ -58,7 +58,7 @@ Functions
    problem_from_json
 """
 
-from ._codec import (
+from .codec import (
     FORMAT,
     SCHEMA_VERSION,
     problem_from_dict,
