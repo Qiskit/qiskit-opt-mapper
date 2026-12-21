@@ -1,5 +1,11 @@
 # Qiskit addon: optimization modeling
 
+> [!IMPORTANT]
+> **`qiskit-addon-opt-mapper` has been renamed to [`qiskit-opt-mapper`](https://github.com/Qiskit/qiskit-opt-mapper).**
+> Version 0.1.1 is the final release under the old name, and no further releases will be made as
+> `qiskit-addon-opt-mapper`. To migrate, replace `qiskit-addon-opt-mapper` with
+> `qiskit-opt-mapper` in your project dependencies and import `qiskit_opt_mapper` instead of `qiskit_addon_opt_mapper`.
+
 ### Table of contents
 
 * [About](#about)

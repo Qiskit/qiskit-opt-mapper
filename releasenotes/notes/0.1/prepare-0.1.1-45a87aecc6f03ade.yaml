@@ -1,0 +1,5 @@
+---
+prelude: |
+  This is the final release of ``qiskit-addon-opt-mapper``. The package has been
+  renamed to ``qiskit-opt-mapper``, and all further updates will be released under
+  that name, starting with version 0.2.0.

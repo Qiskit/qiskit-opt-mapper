@@ -61,7 +61,8 @@ jobs:
 
   deploy:
     name: deploy docs
-    if: ${{ github.ref == 'refs/heads/stable/0.1' }}
+    # Final release under the old name: never deploy over the qiskit-opt-mapper docs.
+    if: false
     needs: build
     permissions:
       pages: write

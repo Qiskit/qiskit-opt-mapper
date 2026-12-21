@@ -1,0 +1,7 @@
+---
+deprecations:
+  - |
+    The ``qiskit-addon-opt-mapper`` package has been renamed to ``qiskit-opt-mapper``.
+    Imports change from ``qiskit_addon_opt_mapper`` to ``qiskit_opt_mapper``; submodule
+    paths are otherwise unchanged. Importing ``qiskit_addon_opt_mapper`` now emits a
+    ``DeprecationWarning``.
