@@ -15,9 +15,9 @@ import random
 
 import networkx as nx
 import numpy as np
-from qiskit_addon_opt_mapper import OptimizationProblem
-from qiskit_addon_opt_mapper.applications.vehicle_routing import VehicleRouting
-from qiskit_addon_opt_mapper.problems import Constraint, OptimizationObjective, VarType
+from qiskit_opt_mapper import OptimizationProblem
+from qiskit_opt_mapper.applications.vehicle_routing import VehicleRouting
+from qiskit_opt_mapper.problems import Constraint, OptimizationObjective, VarType
 
 from ..optimization_test_case import OptimizationTestCase
 

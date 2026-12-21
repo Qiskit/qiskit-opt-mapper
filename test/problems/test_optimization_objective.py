@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 # --- adjust imports to your package layout ---
-from qiskit_addon_opt_mapper.problems import (
+from qiskit_opt_mapper.problems import (
     ObjSense,
     OptimizationObjective,
     OptimizationProblem,
