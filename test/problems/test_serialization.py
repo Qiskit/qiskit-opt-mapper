@@ -14,10 +14,14 @@
 """Tests for problem serialization and problem equality."""
 
 import copy
+import gc
 import io
 import json
+import math
 
+import numpy as np
 import pytest
+import qiskit_addon_opt_mapper
 from qiskit_addon_opt_mapper import (
     INFINITY,
     BaseOptimizationProblem,
@@ -249,7 +253,7 @@ def test_eq_and_hash_ignore_representation_and_zero_coefficients():
     ]
     problems.append(_with_representation(Representation.DENSE))
     assert all(p == problems[0] for p in problems)
-    assert len({hash(p) for p in problems}) == 1
+    assert len({p.hash_problem_data() for p in problems}) == 1
 
 
 def test_int_and_float_coefficients_are_equal_with_equal_hashes():
@@ -260,16 +264,35 @@ def test_int_and_float_coefficients_are_equal_with_equal_hashes():
         p.minimize(constant=value, linear={"x": value})
         p.linear_constraint({"x": value}, "<=", value)
     assert ints == floats
-    assert hash(ints) == hash(floats)
+    assert ints.hash_problem_data() == floats.hash_problem_data()
 
 
 def test_equal_problems_have_equal_hashes(problem):
-    """The hash is consistent with ``==``, also when used in sets and dictionaries."""
+    """The content hash is consistent with ``==``, so it can key a dictionary."""
     restored = type(problem).from_dict(problem.to_dict())
     assert restored == problem
-    assert hash(restored) == hash(problem)
-    assert len({problem, restored}) == 1
-    assert {problem: "value"}[restored] == "value"
+    assert restored.hash_problem_data() == problem.hash_problem_data()
+    assert {problem.hash_problem_data(): "value"}[restored.hash_problem_data()] == "value"
+
+
+def test_problems_are_not_hashable():
+    """Problems are mutable and compare by value, so ``hash`` and sets refuse them."""
+    problem = _constrained()
+    with pytest.raises(TypeError, match="unhashable"):
+        hash(problem)
+    with pytest.raises(TypeError, match="unhashable"):
+        _ = {problem}
+
+
+def test_content_hash_follows_modifications():
+    """The content hash changes with the problem and comes back with the content."""
+    problem = _constrained()
+    before = problem.hash_problem_data()
+    constant = problem.objective.constant
+    problem.objective.constant = constant + 1
+    assert problem.hash_problem_data() != before
+    problem.objective.constant = constant
+    assert problem.hash_problem_data() == before
 
 
 _MUTATIONS = {
@@ -294,7 +317,7 @@ def test_content_change_breaks_eq_and_hash(mutate):
     assert reference == changed
     mutate(changed)
     assert changed != reference
-    assert hash(changed) != hash(reference)
+    assert changed.hash_problem_data() != reference.hash_problem_data()
 
 
 def test_eq_across_classes_and_types():
@@ -316,7 +339,7 @@ def test_eq_is_reflexive_with_nan():
 
     first, second = build(), build()
     assert first == first  # pylint: disable=comparison-with-itself
-    assert first in {first}
+    assert first in [first]
     # Distinct problems that hold NaN follow the NaN semantics of ``==`` and are not equal.
     assert first != second
 
@@ -328,8 +351,7 @@ def test_metadata_does_not_affect_equality_or_hash():
     assert first.metadata != second.metadata
     assert first == second
     assert first.isclose(second)
-    assert hash(first) == hash(second)
-    assert len({first, second}) == 1
+    assert first.hash_problem_data() == second.hash_problem_data()
     second.metadata = {}
     assert first == second
 
@@ -341,6 +363,33 @@ def test_metadata_that_json_changes_still_round_trips_equal():
     restored = OptimizationProblem.from_dict(problem.to_dict())
     assert restored == problem
     assert restored.metadata == {"point": [1, 2]}
+
+
+def test_restored_metadata_is_a_copy():
+    """Problems rebuilt from the same dictionary do not share their metadata with it."""
+    data = _constrained().to_dict()
+    first, second = OptimizationProblem.from_dict(data), OptimizationProblem.from_dict(data)
+    first.metadata["nested"]["xs"].append("changed")
+    first.metadata["k"] = 1
+    assert second.metadata == {"source": "test", "nested": {"xs": [1, 2.5, None, True]}}
+    assert data["metadata"] == second.metadata
+
+
+@pytest.mark.parametrize(
+    "bounds", [(-float("inf"), float("inf")), (0, math.inf), (-np.inf, 3), (np.float64("-inf"), 0)]
+)
+def test_infinite_bounds_round_trip(bounds):
+    """Infinite variable bounds are written as ``"inf"`` and ``"-inf"`` and read back."""
+    problem = OptimizationProblem()
+    problem.continuous_var(*bounds, name="x")
+    problem.minimize(linear={"x": 1})
+    data = problem.to_dict()
+    expected = {math.inf: "inf", -math.inf: "-inf"}
+    for key, bound in zip(("lowerbound", "upperbound"), bounds, strict=True):
+        assert data["variables"][0][key] == expected.get(float(bound), bound)
+    restored = OptimizationProblem.from_json(problem.to_json())
+    assert restored == problem
+    assert (restored.variables[0].lowerbound, restored.variables[0].upperbound) == bounds
 
 
 def test_metadata_is_cleared_and_validated():
@@ -432,6 +481,18 @@ def test_to_dict_rejects_bad_metadata():
         problem.to_json()
 
 
+@pytest.mark.parametrize(
+    "metadata",
+    [{1: "a"}, {True: 1}, {None: 1}, {"nested": {2.5: 1}}, {"list": [{"ok": 1}, {3: "no"}]}],
+)
+def test_to_dict_rejects_metadata_keys_that_are_not_strings(metadata):
+    """JSON would turn such keys into strings, so the metadata would not come back as it was."""
+    problem = OptimizationProblem()
+    problem.metadata = metadata
+    with pytest.raises(OptimizationError, match="keys must be strings"):
+        problem.to_dict()
+
+
 def test_to_dict_rejects_non_finite_numbers():
     """NaN and infinite values cannot be serialized."""
     problem = OptimizationProblem()
@@ -458,6 +519,8 @@ _CORRUPTIONS = {
     "vartype_unknown": lambda d: d["variables"][0].update(vartype="STRING"),
     "lowerbound_bool": lambda d: d["variables"][0].update(lowerbound=True),
     "lowerbound_nan": lambda d: d["variables"][0].update(lowerbound=float("nan")),
+    "lowerbound_unknown_string": lambda d: d["variables"][0].update(lowerbound="infinity"),
+    "upperbound_nan_string": lambda d: d["variables"][0].update(upperbound="nan"),
     "variable_name_duplicated": lambda d: d["variables"].append(dict(d["variables"][0])),
     "objectives_empty": lambda d: d["objectives"].clear(),
     "objective_sense_unknown": lambda d: d["objectives"][0].update(sense="UP"),
@@ -513,6 +576,29 @@ def test_not_a_dictionary_is_rejected():
         problem_from_dict([], BaseOptimizationProblem)  # type: ignore[arg-type]
 
 
+def test_ambiguous_type_name_is_rejected():
+    """A subclass with the name of a built-in class makes the ``type`` field ambiguous."""
+
+    # pylint: disable=redefined-outer-name
+    class OptimizationProblem(qiskit_addon_opt_mapper.OptimizationProblem):
+        """A user class that shadows the name of the built-in class."""
+
+    data = qiskit_addon_opt_mapper.OptimizationProblem().to_dict()
+    try:
+        with pytest.raises(OptimizationError, match="ambiguous"):
+            BaseOptimizationProblem.from_dict(data)
+        # Choosing the class explicitly works.
+        restored = qiskit_addon_opt_mapper.OptimizationProblem.from_dict(data)
+        assert type(restored) is qiskit_addon_opt_mapper.OptimizationProblem
+    finally:
+        # The class stays a subclass until it is collected, which would affect other tests.
+        del OptimizationProblem
+        gc.collect()
+    assert (
+        type(BaseOptimizationProblem.from_dict(data)) is qiskit_addon_opt_mapper.OptimizationProblem
+    )
+
+
 def test_class_mismatch_is_rejected():
     """A concrete class refuses data of the other class."""
     with pytest.raises(OptimizationError, match="Cannot create"):
@@ -541,6 +627,31 @@ def test_file_with_invalid_json_is_rejected(tmp_path):
     path.write_text("[1]", encoding="utf-8")
     with pytest.raises(OptimizationError):
         BaseOptimizationProblem.from_json(path)
+
+
+@pytest.mark.parametrize("leading", ["", "  \n"])
+def test_json_with_byte_order_mark_is_read(tmp_path, leading):
+    """A UTF-8 byte order mark, as Windows editors write it, is ignored in files and strings."""
+    problem = _constrained()
+    text = leading + problem.to_json()
+    path = tmp_path / "bom.json"
+    path.write_text(text, encoding="utf-8-sig")
+    assert OptimizationProblem.from_json(path) == problem
+    with path.open(encoding="utf-8") as file:
+        assert OptimizationProblem.from_json(file) == problem
+    assert OptimizationProblem.from_json("\ufeff" + text) == problem
+
+
+def test_unreadable_file_object_is_rejected(tmp_path):
+    """Errors while reading a file object are ``OptimizationError``, as documented."""
+    path = tmp_path / "latin1.json"
+    path.write_bytes(b'{"name": "\xe9"}')
+    with path.open(encoding="utf-8") as file, pytest.raises(OptimizationError, match="Cannot read"):
+        OptimizationProblem.from_json(file)
+    with path.open("rb") as file, pytest.raises(OptimizationError, match="text mode"):
+        OptimizationProblem.from_json(file)  # type: ignore[arg-type]
+    with pytest.raises(OptimizationError, match="Cannot read"):
+        OptimizationProblem.from_json(object())  # type: ignore[arg-type]
 
 
 def test_from_dict_does_not_mutate_input():

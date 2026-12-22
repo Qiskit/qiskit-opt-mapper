@@ -292,20 +292,30 @@ class BaseOptimizationProblem(ABC):
         # ``self is other`` keeps ``==`` reflexive for problems that contain NaN.
         return self is other or self._content() == other._content()
 
-    def __hash__(self) -> int:
-        """Hashes the class, name, status, variables, objectives and constraints.
+    # Problems are mutable and compare by value, so they are not hashable. Use
+    # :meth:`hash_problem_data` to key a dictionary by the content of a problem.
+    __hash__ = None  # type: ignore[assignment]
 
-        The hash is consistent with :meth:`__eq__`, so it ignores the :attr:`metadata`, the storage
+    def hash_problem_data(self) -> int:
+        """Returns a hash of the class, name, status, variables, objectives and constraints.
+
+        Problems are mutable, so they are not hashable and cannot be members of a set or keys of a
+        dictionary. Use this hash instead, e.g., as a key that stands for the current content of a
+        problem. It is consistent with :meth:`__eq__`: equal problems have equal hashes, so it
+        ignores the :attr:`metadata`, the storage
         :class:`~qiskit_addon_opt_mapper.problems.Representation` and zero coefficients.
-        Computing it costs time linear in the size of the problem.
 
-        Problems are mutable. Do not modify a problem while it is a member of a set or a key of a
-        dictionary, because its hash changes with its content.
+        The hash changes when the problem is modified. Like :func:`hash` of a string, it is not
+        stable across Python processes, so do not store it. Computing it costs time linear in the
+        size of the problem.
+
+        Returns:
+            The hash of the content of the problem.
         """
         return hash(_freeze(self._content()))
 
     def _content(self) -> tuple:
-        """Returns what ``==``, ``hash()`` and :meth:`isclose` compare, as nested tuples.
+        """Returns what ``==``, :meth:`hash_problem_data` and :meth:`isclose` compare.
 
         The content is the class, name, status, variables, objectives and constraints. Objectives
         and constraints hold their nonzero coefficients as a dictionary, see
@@ -365,8 +375,8 @@ class BaseOptimizationProblem(ABC):
             A dictionary from which :meth:`from_dict` rebuilds an equal problem.
 
         Raises:
-            OptimizationError: if a number is not finite or the metadata is not
-                JSON-serializable.
+            OptimizationError: if a number other than a variable bound is not finite, or the
+                metadata is not JSON-serializable or has keys that are not strings.
         """
         return problem_to_dict(self)
 
@@ -402,8 +412,8 @@ class BaseOptimizationProblem(ABC):
             The JSON string if ``filepath_or_buffer`` is ``None``, otherwise ``None``.
 
         Raises:
-            OptimizationError: if a number is not finite or the metadata is not
-                JSON-serializable.
+            OptimizationError: if a number other than a variable bound is not finite, or the
+                metadata is not JSON-serializable or has keys that are not strings.
         """
         return problem_to_json(self, filepath_or_buffer)
 
@@ -457,8 +467,9 @@ class BaseOptimizationProblem(ABC):
         """Free-form metadata attached to the problem.
 
         It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
-        JSON-serializable at that point. It does not take part in ``==``, :meth:`isclose` or
-        ``hash()``, and it is not touched by any converter or solver.
+        JSON-serializable at that point, with strings as keys. It does not take part in ``==``,
+        :meth:`isclose` or :meth:`hash_problem_data`, and it is not touched by any converter or
+        solver. A problem rebuilt by :meth:`from_dict` or :meth:`from_json` holds its own copy.
 
         Returns:
             The metadata dictionary.

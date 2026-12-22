@@ -35,6 +35,7 @@ A serialized problem is a dictionary with the fields ``format``
 ``quadratic_constraints`` and ``higher_order_constraints``.
 
 * A variable is ``{"name", "vartype", "lowerbound", "upperbound"}``. Its index is its position.
+  A bound is a number, or the string ``"inf"`` or ``"-inf"`` for an infinite bound.
 * An objective is ``{"name", "sense", "constant", "linear", "quadratic", "higher_order"}``.
 * A constraint is ``{"name", "sense", "rhs", ...}`` with ``linear`` for linear constraints,
   ``linear`` and ``quadratic`` for quadratic constraints, and all three parts for higher-order
@@ -46,6 +47,7 @@ A serialized problem is a dictionary with the fields ``format``
   appears at most once, otherwise reading the problem raises an
   :class:`~qiskit_addon_opt_mapper.OptimizationError`.
 * Enumerations are stored by name, e.g., ``"BINARY"``, ``"LE"`` or ``"MAXIMIZE"``.
+* ``metadata`` is any JSON object. Its keys, also those of nested objects, must be strings.
 
 Functions
 ---------
@@ -58,10 +60,17 @@ Functions
    problem_from_dict
    problem_to_json
    problem_from_json
+   nonzero_terms
+
+Constants
+---------
+
+.. autodata:: MIN_HIGHER_ORDER
 """
 
 from __future__ import annotations
 
+import copy
 import io
 import json
 import math
@@ -87,9 +96,7 @@ if TYPE_CHECKING:
     from .base_optimization_problem import BaseOptimizationProblem
 
 __all__ = [
-    "FORMAT",
     "MIN_HIGHER_ORDER",
-    "SCHEMA_VERSION",
     "nonzero_terms",
     "problem_from_dict",
     "problem_from_json",
@@ -159,6 +166,37 @@ def _num(value: object, what: str) -> int | float:
     if not math.isfinite(out):
         raise OptimizationError(f"{what} must be finite, got {value!r}")
     return out
+
+
+_INFINITE_BOUNDS = {math.inf: "inf", -math.inf: "-inf"}
+"""The strings that stand for infinite variable bounds, which JSON numbers cannot hold."""
+
+
+def _encode_bound(value: object, what: str) -> int | float | str:
+    """Returns a variable bound as a finite number, or as ``"inf"`` or ``"-inf"``."""
+    # Only floats can be infinite.
+    if isinstance(value, float | np.floating) and math.isinf(value):
+        return _INFINITE_BOUNDS[float(value)]
+    return _num(value, what)
+
+
+def _check_metadata_keys(value: object, path: str = "metadata") -> None:
+    """Raises if a dictionary in ``value`` has a key that is not a string.
+
+    ``json.dumps`` would silently turn such keys into strings, so the metadata would not come back
+    as it was.
+    """
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise OptimizationError(
+                    f"The problem metadata is not JSON-serializable: {path} has the key {key!r}, "
+                    "but keys must be strings"
+                )
+            _check_metadata_keys(item, f"{path}[{key!r}]")
+    elif isinstance(value, list | tuple):
+        for k, item in enumerate(value):
+            _check_metadata_keys(item, f"{path}[{k}]")
 
 
 def _encode_expressions(element: _Element) -> dict[str, object]:
@@ -236,8 +274,10 @@ def problem_to_dict(problem: BaseOptimizationProblem) -> dict[str, object]:
         A dictionary that follows schema version 1.
 
     Raises:
-        OptimizationError: If a number is not finite, or if the metadata is not JSON-serializable.
+        OptimizationError: If a number other than a variable bound is not finite, or if the
+            metadata is not JSON-serializable, including if it has keys that are not strings.
     """
+    _check_metadata_keys(problem.metadata)
     try:
         # Round trip through json to validate and to normalize (e.g., tuples become lists).
         metadata = json.loads(json.dumps(problem.metadata, allow_nan=False))
@@ -254,8 +294,8 @@ def problem_to_dict(problem: BaseOptimizationProblem) -> dict[str, object]:
             {
                 "name": var.name,
                 "vartype": var.vartype.name,
-                "lowerbound": _num(var.lowerbound, f"lower bound of {var.name}"),
-                "upperbound": _num(var.upperbound, f"upper bound of {var.name}"),
+                "lowerbound": _encode_bound(var.lowerbound, f"lower bound of {var.name}"),
+                "upperbound": _encode_bound(var.upperbound, f"upper bound of {var.name}"),
             }
             for var in problem.variables
         ],
@@ -291,6 +331,15 @@ def _get(data: object, key: str, kind: type[_V], where: str) -> _V:
 def _get_number(data: object, key: str, where: str) -> int | float:
     """Returns the finite number ``data[key]``."""
     return _num(_field(data, key, where), f"Field '{key}' of {where}")
+
+
+def _get_bound(data: object, key: str, where: str) -> int | float:
+    """Returns the variable bound ``data[key]``, a finite number or ``"inf"`` or ``"-inf"``."""
+    value = _field(data, key, where)
+    for bound, text in _INFINITE_BOUNDS.items():
+        if value == text:
+            return bound
+    return _num(value, f"Field '{key}' of {where}")
 
 
 def _enum(enum_cls: type[_E], data: object, key: str, where: str) -> _E:
@@ -404,8 +453,8 @@ def _decode_variables(problem: BaseOptimizationProblem, variables: list) -> None
     for k, var in enumerate(variables):
         where = f"variables[{k}]"
         problem._add_variable(
-            _get_number(var, "lowerbound", where),
-            _get_number(var, "upperbound", where),
+            _get_bound(var, "lowerbound", where),
+            _get_bound(var, "upperbound", where),
             _enum(VarType, var, "vartype", where),
             _get(var, "name", str, where),
             internal=True,
@@ -461,8 +510,8 @@ def problem_from_dict(data: dict[str, object], cls: type[_T]) -> _T:
         data: The serialized problem.
         cls: The class to instantiate. If it is abstract, e.g.,
             :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem`, the class is chosen among
-            its subclasses by the ``type`` field of ``data``. Otherwise, ``type`` must be the
-            name of ``cls``.
+            its subclasses by the ``type`` field of ``data``, which must name exactly one of
+            them. Otherwise, ``type`` must be the name of ``cls``.
 
     Returns:
         The reconstructed problem.
@@ -480,10 +529,17 @@ def problem_from_dict(data: dict[str, object], cls: type[_T]) -> _T:
         )
     type_name = _get(data, "type", str, "problem")
     if isabstract(cls):
-        by_name = {sub.__name__: sub for sub in _concrete_subclasses(cls)}
-        if type_name not in by_name:
+        # A set, because a class that derives from two subclasses is found twice.
+        candidates = {sub for sub in _concrete_subclasses(cls) if sub.__name__ == type_name}
+        if not candidates:
             raise OptimizationError(f"Unknown problem type: {type_name!r}")
-        cls = by_name[type_name]
+        if len(candidates) > 1:
+            names = ", ".join(sorted(f"{sub.__module__}.{sub.__qualname__}" for sub in candidates))
+            raise OptimizationError(
+                f"The problem type {type_name!r} is ambiguous, it is the name of several classes "
+                f"({names}). Call from_dict or from_json on the class to create instead."
+            )
+        (cls,) = candidates
     elif cls.__name__ != type_name:
         raise OptimizationError(f"Cannot create a {cls.__name__} from a {type_name}")
 
@@ -497,7 +553,8 @@ def problem_from_dict(data: dict[str, object], cls: type[_T]) -> _T:
     _decode_objectives(problem, _get(data, "objectives", list, "problem"), n)
     _decode_constraints(problem, data, n)
     problem._status = status
-    problem.metadata = metadata
+    # A copy, so that the problem does not share the metadata with ``data``.
+    problem.metadata = copy.deepcopy(metadata)
     return problem
 
 
@@ -545,11 +602,13 @@ def problem_from_json(json_str_or_filepath: str | os.PathLike | io.TextIOBase, c
             describe a valid problem.
     """
     source = json_str_or_filepath
-    if isinstance(source, str) and source.lstrip().startswith("{"):
+    # A UTF-8 byte order mark, as some editors write it, is not part of the JSON text.
+    if isinstance(source, str) and source.lstrip("\ufeff").lstrip().startswith("{"):
         text = source
     elif isinstance(source, str | os.PathLike):
         try:
-            text = Path(source).read_text(encoding="utf-8")
+            # ``utf-8-sig`` reads UTF-8 and drops a byte order mark.
+            text = Path(source).read_text(encoding="utf-8-sig")
         except (OSError, ValueError) as ex:
             # ``ValueError`` covers undecodable files and paths with a null character.
             raise OptimizationError(
@@ -557,7 +616,17 @@ def problem_from_json(json_str_or_filepath: str | os.PathLike | io.TextIOBase, c
                 f"only if it starts with '{{', otherwise it is taken as a file path ({ex})"
             ) from ex
     else:
-        text = source.read()
+        try:
+            text = source.read()
+        except (OSError, ValueError, AttributeError, TypeError) as ex:
+            # ``ValueError`` covers undecodable and closed files, and ``AttributeError`` objects
+            # that are not readable files.
+            raise OptimizationError(f"Cannot read the problem from the file object: {ex}") from ex
+        if not isinstance(text, str):
+            raise OptimizationError(
+                f"The file object must be opened in text mode, it returned {type(text).__name__}"
+            )
+    text = text.lstrip("\ufeff")
 
     def _reject_constant(name: str) -> None:
         raise OptimizationError(f"Invalid JSON constant: {name}")
