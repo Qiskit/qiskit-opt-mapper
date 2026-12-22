@@ -28,6 +28,7 @@ from qiskit_addon_opt_mapper import (
     MultiObjectiveProblem,
     OptimizationError,
     OptimizationProblem,
+    converters,
 )
 from qiskit_addon_opt_mapper.problems import ObjSense, Representation
 from qiskit_addon_opt_mapper.problems.serialization import SCHEMA_VERSION, problem_from_dict
@@ -660,3 +661,69 @@ def test_from_dict_does_not_mutate_input():
     snapshot = copy.deepcopy(data)
     OptimizationProblem.from_dict(data)
     assert data == snapshot
+
+
+# --------------------------------------------------------------------------------------- metadata
+
+
+def _with_metadata(*, only_binary: bool = False, only_equalities: bool = False):
+    """A problem with metadata, restricted to what the converter under test accepts."""
+    problem = OptimizationProblem("meta")
+    problem.binary_var("x")
+    if only_binary:
+        problem.binary_var("y")
+    else:
+        problem.integer_var(0, 3, "y")
+    linear = {"x": 1, "y": 2}
+    if not only_binary:
+        problem.spin_var("s")
+        linear["s"] = 1
+    problem.minimize(linear=linear, quadratic={("x", "y"): 1})
+    if not only_equalities:
+        problem.linear_constraint({"x": 1, "y": 1}, "<=", 2, "le")
+    problem.linear_constraint({"x": 1, "y": 1}, "==", 1, "eq")
+    problem.metadata = {"source": "test", "nested": {"xs": [1, 2]}}
+    return problem
+
+
+_CONVERTERS = {
+    "BinaryToLinearBinary": (converters.BinaryToLinearBinary, {"only_binary": True}),
+    "BinaryToSpin": (converters.BinaryToSpin, {}),
+    "SpinToBinary": (converters.SpinToBinary, {}),
+    "EqualityToPenalty": (converters.EqualityToPenalty, {"only_equalities": True}),
+    "InequalityToEquality": (converters.InequalityToEquality, {}),
+    "IntegerToBinary": (converters.IntegerToBinary, {}),
+    "LinearInequalityToPenalty": (converters.LinearInequalityToPenalty, {}),
+    "MaximizeToMinimize": (converters.MaximizeToMinimize, {}),
+    "MinimizeToMaximize": (converters.MinimizeToMaximize, {}),
+    "OptimizationProblemToQubo": (converters.OptimizationProblemToQubo, {}),
+    "OptimizationProblemToHubo": (converters.OptimizationProblemToHubo, {}),
+}
+
+
+@pytest.mark.parametrize(("converter", "kwargs"), list(_CONVERTERS.values()), ids=list(_CONVERTERS))
+def test_converters_copy_metadata(converter, kwargs):
+    """A converted problem carries the metadata of the original problem."""
+    problem = _with_metadata(**kwargs)
+    converted = converter().convert(problem)
+    assert converted.metadata == problem.metadata
+    if converted is not problem:
+        # A converter that has nothing to do returns its input, otherwise the metadata is a copy.
+        converted.metadata["nested"]["xs"].append(3)
+        assert problem.metadata == {"source": "test", "nested": {"xs": [1, 2]}}
+
+
+def test_substitute_variables_copies_metadata():
+    """``substitute_variables`` keeps the metadata in the new problem, as a copy."""
+    problem = _with_metadata()
+    substituted = problem.substitute_variables(constants={"x": 1})
+    assert substituted.metadata == problem.metadata
+    assert substituted.metadata is not problem.metadata
+
+
+def test_path_whose_name_starts_with_a_brace_is_read_as_a_file(tmp_path):
+    """A ``Path`` is always a file, even if a string with the same text would be JSON."""
+    problem = _constrained()
+    path = tmp_path / "{problem}.json"
+    problem.to_json(path)
+    assert OptimizationProblem.from_json(path) == problem

@@ -12,6 +12,7 @@
 
 """Base Optimization Problem."""
 
+import copy
 import io
 import logging
 import os
@@ -424,7 +425,8 @@ class BaseOptimizationProblem(ABC):
         Args:
             json_str_or_filepath: A JSON string, a path to a JSON file, or a readable text file
                 object. A string is read as JSON if its first non-blank character is ``{``, and
-                as a path otherwise.
+                as a path otherwise. To read a file, prefer passing a :class:`pathlib.Path`,
+                which is always read as a path, even if its name starts with ``{``.
 
         Returns:
             The reconstructed problem.
@@ -436,12 +438,18 @@ class BaseOptimizationProblem(ABC):
         return problem_from_json(json_str_or_filepath, cls)
 
     def _new_empty(self: _T) -> _T:
-        """Creates an empty problem of the same class and with the same name.
+        """Creates an empty problem of the same class, with the same name and metadata.
+
+        Converters build their output from this problem, so the metadata carries over to it. The
+        new problem holds a deep copy of the metadata, so that changing it does not change the
+        metadata of this problem.
 
         Returns:
             A new problem without variables, constraints and objectives.
         """
-        return type(self)(name=self.name)
+        problem = type(self)(name=self.name)
+        problem.metadata = copy.deepcopy(self.metadata)
+        return problem
 
     @property
     def name(self) -> str:
@@ -468,8 +476,9 @@ class BaseOptimizationProblem(ABC):
 
         It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
         JSON-serializable at that point, with strings as keys. It does not take part in ``==``,
-        :meth:`isclose` or :meth:`hash_problem_data`, and it is not touched by any converter or
-        solver. A problem rebuilt by :meth:`from_dict` or :meth:`from_json` holds its own copy.
+        :meth:`isclose` or :meth:`hash_problem_data`. Converters and
+        :meth:`substitute_variables` copy it into the problem they create, and a problem rebuilt by
+        :meth:`from_dict` or :meth:`from_json` holds its own copy.
 
         Returns:
             The metadata dictionary.

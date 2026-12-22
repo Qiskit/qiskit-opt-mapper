@@ -65,7 +65,11 @@ Functions
 Constants
 ---------
 
-.. autodata:: MIN_HIGHER_ORDER
+The smallest key of ``higher_order`` is
+:data:`~qiskit_addon_opt_mapper.problems.higher_order_expression.MIN_HIGHER_ORDER`, which this
+module re-exports from ``qiskit_addon_opt_mapper.problems.higher_order_expression``.
+
+.. autodata:: qiskit_addon_opt_mapper.problems.higher_order_expression.MIN_HIGHER_ORDER
 """
 
 from __future__ import annotations
@@ -86,6 +90,7 @@ import numpy as np
 from ..exceptions import OptimizationError
 from .constraint import ConstraintSense
 from .higher_order_constraint import HigherOrderConstraint
+from .higher_order_expression import MIN_HIGHER_ORDER
 from .linear_constraint import LinearConstraint
 from .linear_expression import Representation
 from .optimization_objective import ObjSense, OptimizationObjective
@@ -109,9 +114,6 @@ FORMAT = "qiskit_opt_mapper.problem"
 
 SCHEMA_VERSION = 1
 """Value of the ``version`` field written by this module."""
-
-MIN_HIGHER_ORDER = 3
-"""The smallest order of a higher-order term, as in ``HigherOrderExpression``."""
 
 _NESTED_TERM_LENGTH = 2
 """A higher-order term is ``[[i, j, k, ...], coeff]``, i.e., a list of the indices and the coefficient."""
@@ -591,7 +593,8 @@ def problem_from_json(json_str_or_filepath: str | os.PathLike | io.TextIOBase, c
     Args:
         json_str_or_filepath: A JSON string, a path to a JSON file, or a readable text file
             object. A string is read as JSON if its first non-blank character is ``{``, and as a
-            path otherwise.
+            path otherwise. To read a file, prefer passing a :class:`pathlib.Path`, which is
+            always read as a path, even if its name starts with ``{``.
         cls: The class to instantiate; see :func:`problem_from_dict`.
 
     Returns:

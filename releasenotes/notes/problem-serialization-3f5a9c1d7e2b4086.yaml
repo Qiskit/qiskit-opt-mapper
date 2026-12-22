@@ -18,7 +18,8 @@ features:
   - |
     Added the ``metadata`` attribute to :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem`,
     a dictionary for free-form, JSON-serializable data with string keys that is stored by
-    ``to_dict()`` and ``to_json()``. It does not take part in ``==``, ``isclose()`` or
+    ``to_dict()`` and ``to_json()``. Converters and ``substitute_variables()`` copy it into the
+    problem they create. It does not take part in ``==``, ``isclose()`` or
     ``hash_problem_data()``.
   - |
     :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem` now defines ``==``. Two problems are
