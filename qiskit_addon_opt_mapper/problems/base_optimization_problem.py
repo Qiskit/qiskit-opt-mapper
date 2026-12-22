@@ -12,6 +12,7 @@
 
 """Base Optimization Problem."""
 
+import io
 import logging
 import os
 import warnings
@@ -19,7 +20,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import Enum
 from math import isclose
-from typing import IO, Any, TypeAlias, TypeVar, cast
+from numbers import Real
+from typing import TypeAlias, TypeVar, cast
 from warnings import warn
 
 import numpy as np
@@ -28,7 +30,6 @@ from scipy.sparse import spmatrix
 
 from ..exceptions import OptimizationError
 from ..infinity import INFINITY
-from .comparison import problem_hash, problems_isclose
 from .constraint import Constraint, ConstraintSense
 from .higher_order_constraint import HigherOrderConstraint
 from .linear_constraint import LinearConstraint
@@ -36,6 +37,13 @@ from .linear_expression import Representation
 from .optimization_objective import ObjSense, OptimizationObjective
 from .optimization_problem_element import OptimizationProblemElement
 from .quadratic_constraint import QuadraticConstraint
+from .serialization import (
+    nonzero_terms,
+    problem_from_dict,
+    problem_from_json,
+    problem_to_dict,
+    problem_to_json,
+)
 from .variable import Variable, VarType
 
 logger = logging.getLogger(__name__)
@@ -50,6 +58,34 @@ _FEASIBILITY_ABS_TOL = 1e-9
 def _isclose_with_abs_tol(a: float, b: float) -> bool:
     """`math.isclose` with a non-zero default `abs_tol` for feasibility checks."""
     return isclose(a, b, abs_tol=_FEASIBILITY_ABS_TOL)
+
+
+def _freeze(content: object) -> object:
+    """Turns the nested tuples and dictionaries of ``_content`` into a hashable value."""
+    if isinstance(content, dict):
+        return frozenset((key, _freeze(value)) for key, value in content.items())
+    if isinstance(content, tuple):
+        return tuple(_freeze(item) for item in content)
+    return content
+
+
+def _content_close(x: object, y: object, rel_tol: float, abs_tol: float) -> bool:
+    """Compares two ``_content`` values: numbers by tolerance and everything else exactly.
+
+    A key that is missing from one of two dictionaries counts as a zero coefficient.
+    """
+    if isinstance(x, dict) and isinstance(y, dict):
+        return all(
+            _content_close(x.get(key, 0.0), y.get(key, 0.0), rel_tol, abs_tol)
+            for key in x.keys() | y.keys()
+        )
+    if isinstance(x, tuple) and isinstance(y, tuple):
+        return len(x) == len(y) and all(
+            _content_close(a, b, rel_tol, abs_tol) for a, b in zip(x, y, strict=True)
+        )
+    if isinstance(x, Real) and isinstance(y, Real):
+        return isclose(x, y, rel_tol=rel_tol, abs_tol=abs_tol)
+    return bool(x == y)
 
 
 CoeffLike = ndarray | dict[tuple[int | str, ...], float] | list
@@ -100,7 +136,7 @@ class BaseOptimizationProblem(ABC):
         self._name = ""
         self.name = name
         self._status = BaseOptimizationProblem.Status.VALID
-        self._metadata: dict[str, Any] = {}
+        self._metadata: dict[str, object] = {}
 
         self._variables: list[Variable] = []
         self._variables_index: dict[str, int] = {}
@@ -253,7 +289,8 @@ class BaseOptimizationProblem(ABC):
         """
         if not isinstance(other, BaseOptimizationProblem):
             return NotImplemented
-        return self.isclose(other, rel_tol=0.0, abs_tol=0.0)
+        # ``self is other`` keeps ``==`` reflexive for problems that contain NaN.
+        return self is other or self._content() == other._content()
 
     def __hash__(self) -> int:
         """Hashes the class, name, status, variables, objectives and constraints.
@@ -265,7 +302,32 @@ class BaseOptimizationProblem(ABC):
         Problems are mutable. Do not modify a problem while it is a member of a set or a key of a
         dictionary, because its hash changes with its content.
         """
-        return problem_hash(self)
+        return hash(_freeze(self._content()))
+
+    def _content(self) -> tuple:
+        """Returns what ``==``, ``hash()`` and :meth:`isclose` compare, as nested tuples.
+
+        The content is the class, name, status, variables, objectives and constraints. Objectives
+        and constraints hold their nonzero coefficients as a dictionary, see
+        :func:`~qiskit_addon_opt_mapper.problems.serialization.nonzero_terms`, so a missing
+        coefficient equals a zero one and the storage representation does not show. The metadata
+        is not part of it.
+        """
+        return (
+            type(self),
+            self.name,
+            self.status,
+            tuple((v.name, v.vartype, v.lowerbound, v.upperbound) for v in self.variables),
+            tuple((o.name, o.sense, o.constant, nonzero_terms(o)) for o in self.iter_objectives()),
+            *(
+                tuple((c.name, c.sense, c.rhs, nonzero_terms(c)) for c in constraints)
+                for constraints in (
+                    self.linear_constraints,
+                    self.quadratic_constraints,
+                    self.higher_order_constraints,
+                )
+            ),
+        )
 
     def isclose(
         self, other: "BaseOptimizationProblem", rel_tol: float = 1e-7, abs_tol: float = 1e-7
@@ -290,13 +352,13 @@ class BaseOptimizationProblem(ABC):
         """
         if not isinstance(other, BaseOptimizationProblem):
             return False
-        return problems_isclose(self, other, rel_tol, abs_tol)
+        return _content_close(self._content(), other._content(), rel_tol, abs_tol)
 
-    def to_dict(self) -> dict[str, Any]:
+    def to_dict(self) -> dict[str, object]:
         """Serializes this problem into a JSON-compatible dictionary.
 
         The dictionary contains the problem type, name, status, metadata, variables,
-        objectives and all constraints. See :mod:`qiskit_addon_opt_mapper.utils.serialization`
+        objectives and all constraints. See :mod:`qiskit_addon_opt_mapper.problems.serialization`
         for the schema.
 
         Returns:
@@ -306,13 +368,10 @@ class BaseOptimizationProblem(ABC):
             OptimizationError: if a number is not finite or the metadata is not
                 JSON-serializable.
         """
-        # pylint: disable=cyclic-import
-        from ..utils.serialization import problem_to_dict
-
         return problem_to_dict(self)
 
     @classmethod
-    def from_dict(cls: type[_T], data: dict[str, Any]) -> _T:
+    def from_dict(cls: type[_T], data: dict[str, object]) -> _T:
         """Rebuilds a problem from a dictionary created by :meth:`to_dict`.
 
         Called on :class:`BaseOptimizationProblem`, the class is chosen from the ``type`` field
@@ -328,12 +387,11 @@ class BaseOptimizationProblem(ABC):
             OptimizationError: if ``data`` is malformed, has an unsupported format or version,
                 or does not describe a problem of this class.
         """
-        # pylint: disable=cyclic-import
-        from ..utils.serialization import problem_from_dict
+        return problem_from_dict(data, cls)
 
-        return cast(_T, problem_from_dict(data, cls))
-
-    def to_json(self, filepath_or_buffer: str | os.PathLike | IO[str] | None = None) -> str | None:
+    def to_json(
+        self, filepath_or_buffer: str | os.PathLike | io.TextIOBase | None = None
+    ) -> str | None:
         """Serializes this problem to JSON.
 
         Args:
@@ -347,13 +405,10 @@ class BaseOptimizationProblem(ABC):
             OptimizationError: if a number is not finite or the metadata is not
                 JSON-serializable.
         """
-        # pylint: disable=cyclic-import
-        from ..utils.serialization import problem_to_json
-
         return problem_to_json(self, filepath_or_buffer)
 
     @classmethod
-    def from_json(cls: type[_T], json_str_or_filepath: str | os.PathLike | IO[str]) -> _T:
+    def from_json(cls: type[_T], json_str_or_filepath: str | os.PathLike | io.TextIOBase) -> _T:
         """Rebuilds a problem from JSON created by :meth:`to_json`.
 
         Args:
@@ -365,13 +420,10 @@ class BaseOptimizationProblem(ABC):
             The reconstructed problem.
 
         Raises:
-            OptimizationError: if the JSON is invalid or does not describe a problem of this
-                class.
+            OptimizationError: if the JSON is invalid, the file cannot be read, or the JSON does
+                not describe a problem of this class.
         """
-        # pylint: disable=cyclic-import
-        from ..utils.serialization import problem_from_json
-
-        return cast(_T, problem_from_json(json_str_or_filepath, cls))
+        return problem_from_json(json_str_or_filepath, cls)
 
     def _new_empty(self: _T) -> _T:
         """Creates an empty problem of the same class and with the same name.
@@ -401,7 +453,7 @@ class BaseOptimizationProblem(ABC):
         self._name = name
 
     @property
-    def metadata(self) -> dict[str, Any]:
+    def metadata(self) -> dict[str, object]:
         """Free-form metadata attached to the problem.
 
         It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
@@ -414,7 +466,7 @@ class BaseOptimizationProblem(ABC):
         return self._metadata
 
     @metadata.setter
-    def metadata(self, metadata: dict[str, Any]) -> None:
+    def metadata(self, metadata: dict[str, object]) -> None:
         """Sets the metadata of the problem.
 
         Args:

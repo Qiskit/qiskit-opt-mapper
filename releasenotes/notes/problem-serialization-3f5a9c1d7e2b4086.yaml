@@ -13,7 +13,7 @@ features:
     concrete class they raise an :class:`~qiskit_addon_opt_mapper.OptimizationError` if the data
     describes the other class. ``to_json()`` accepts a file path or a file object and otherwise
     returns the JSON string, and ``from_json()`` accepts a JSON string, a file path or a file
-    object. The schema is described in :mod:`qiskit_addon_opt_mapper.utils.serialization`.
+    object. The schema is described in :mod:`qiskit_addon_opt_mapper.problems.serialization`.
   - |
     Added the ``metadata`` attribute to :class:`~qiskit_addon_opt_mapper.BaseOptimizationProblem`,
     a dictionary for free-form, JSON-serializable data that is stored by ``to_dict()`` and

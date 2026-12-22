@@ -8,6 +8,6 @@
    qiskit_addon_opt_mapper.applications
    qiskit_addon_opt_mapper.converters
    qiskit_addon_opt_mapper.problems
+   qiskit_addon_opt_mapper.problems.serialization
    qiskit_addon_opt_mapper.solvers
    qiskit_addon_opt_mapper.translators
-   qiskit_addon_opt_mapper.utils.serialization

@@ -10,6 +10,7 @@
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
+
 """Tests for problem serialization and problem equality."""
 
 import copy
@@ -25,12 +26,7 @@ from qiskit_addon_opt_mapper import (
     OptimizationProblem,
 )
 from qiskit_addon_opt_mapper.problems import ObjSense, Representation
-from qiskit_addon_opt_mapper.utils.serialization import (
-    FORMAT,
-    SCHEMA_VERSION,
-    problem_from_dict,
-    problem_to_dict,
-)
+from qiskit_addon_opt_mapper.problems.serialization import SCHEMA_VERSION, problem_from_dict
 
 
 def _constrained() -> OptimizationProblem:
@@ -73,6 +69,19 @@ def _multi() -> MultiObjectiveProblem:
     return problem
 
 
+def _with_representation(rep: Representation, quadratic_zero: bool = False) -> OptimizationProblem:
+    """The same problem, stored with ``rep``; optionally with an explicit zero coefficient."""
+    problem = OptimizationProblem("p")
+    problem.binary_var_list(3)
+    problem.minimize(
+        linear=[1, 0, 2],
+        quadratic={(0, 1): 1, (1, 2): 0} if quadratic_zero else {(0, 1): 1},
+        linear_representation=rep,
+        quadratic_representation=rep,
+    )
+    return problem
+
+
 @pytest.fixture(
     params=[
         pytest.param(OptimizationProblem, id="empty-single"),
@@ -87,48 +96,75 @@ def problem(request):
     return request.param()
 
 
-def test_schema_identifiers_are_stable():
-    """The ``format`` and ``version`` of written payloads are part of the data contract."""
-    data = OptimizationProblem().to_dict()
-    assert data["format"] == "qiskit_opt_mapper.problem"
-    assert data["version"] == 1
-    assert data["format"] == FORMAT
-    assert data["version"] == SCHEMA_VERSION
+# ----------------------------------------------------------------------------------- round trips
 
 
-def test_dict_round_trip(problem):
-    """``from_dict(to_dict(p)) == p``, both through the base class and the concrete class."""
-    data = problem.to_dict()
-    assert BaseOptimizationProblem.from_dict(data) == problem
-    restored = type(problem).from_dict(data)
-    assert restored == problem
-    assert type(restored) is type(problem)
-    assert restored.to_dict() == data
-    assert restored.metadata == problem.metadata
+def _via_dict(problem, tmp_path):  # pylint: disable=unused-argument
+    return type(problem).from_dict(problem.to_dict())
 
 
-def test_json_round_trip(problem):
-    """The dictionary is JSON-compatible and survives a JSON cycle."""
-    assert json.loads(json.dumps(problem.to_dict())) == problem.to_dict()
-    restored = type(problem).from_json(problem.to_json())
-    assert restored == problem
-    assert restored.metadata == problem.metadata
+def _via_json_string(problem, tmp_path):  # pylint: disable=unused-argument
+    return type(problem).from_json(problem.to_json())
 
 
-def test_json_file_and_buffer(problem, tmp_path):
-    """JSON can be written to and read from paths and file-like objects."""
+def _via_path(problem, tmp_path):
     path = tmp_path / "problem.json"
     assert problem.to_json(path) is None
-    assert type(problem).from_json(path) == problem
-    assert type(problem).from_json(str(path)) == problem
+    return type(problem).from_json(path)
 
+
+def _via_str_path(problem, tmp_path):
+    path = tmp_path / "problem.json"
+    problem.to_json(str(path))
+    return type(problem).from_json(str(path))
+
+
+def _via_buffer(problem, tmp_path):  # pylint: disable=unused-argument
     buffer = io.StringIO()
     problem.to_json(buffer)
     buffer.seek(0)
-    assert type(problem).from_json(buffer) == problem
+    return type(problem).from_json(buffer)
 
 
-def test_full_fidelity_of_constrained_problem():
+@pytest.mark.parametrize(
+    "round_trip",
+    [
+        pytest.param(_via_dict, id="dict"),
+        pytest.param(_via_json_string, id="json_str"),
+        pytest.param(_via_path, id="path"),
+        pytest.param(_via_str_path, id="str_path"),
+        pytest.param(_via_buffer, id="buffer"),
+    ],
+)
+def test_round_trip(problem, round_trip, tmp_path):
+    """Every transport restores an equal problem of the same class, with its metadata."""
+    restored = round_trip(problem, tmp_path)
+    assert restored == problem
+    assert type(restored) is type(problem)
+    assert restored.metadata == problem.metadata
+    assert restored.to_dict() == problem.to_dict()
+
+
+def test_dict_is_json_compatible(problem):
+    """The dictionary survives a trip through the ``json`` module unchanged."""
+    data = problem.to_dict()
+    assert json.loads(json.dumps(data)) == data
+
+
+def test_base_class_picks_the_class_from_the_data(problem):
+    """``BaseOptimizationProblem.from_dict`` builds the class named in the data."""
+    restored = BaseOptimizationProblem.from_dict(problem.to_dict())
+    assert restored == problem
+    assert type(restored) is type(problem)
+
+
+def test_schema_identifiers_are_stable():
+    """The ``format`` and ``version`` of written payloads are part of the data contract."""
+    data = OptimizationProblem().to_dict()
+    assert (data["format"], data["version"]) == ("qiskit_opt_mapper.problem", 1)
+
+
+def test_round_trip_restores_all_fields():
     """Spot-check restored values rather than relying on ``==`` alone."""
     restored = OptimizationProblem.from_dict(_constrained().to_dict())
     assert restored.name == "constrained"
@@ -190,7 +226,7 @@ def test_unspecified_quadratic_representation_stays_unspecified():
     assert restored.objective.quadratic.representation == problem.objective.quadratic.representation
 
 
-def test_status_is_serialized():
+def test_infeasible_status_round_trips():
     """An infeasible status is restored."""
     problem = OptimizationProblem()
     problem.binary_var("x")
@@ -202,23 +238,122 @@ def test_status_is_serialized():
     assert restored == infeasible
 
 
-# ------------------------------------------------------------------------------------- equality
+# ------------------------------------------------------------------------------ equality and hash
 
 
-def test_equality_ignores_representation():
-    """The same problem with different storage representations is equal."""
-    problems = []
-    for rep in (Representation.DENSE, Representation.CSR, Representation.DOK):
-        problem = OptimizationProblem("p")
-        problem.binary_var_list(3)
-        problem.minimize(
-            linear=[1, 0, 2],
-            quadratic={(0, 1): 1},
-            linear_representation=rep,
-            quadratic_representation=rep,
-        )
-        problems.append(problem)
-    assert problems[0] == problems[1] == problems[2]
+def test_eq_and_hash_ignore_representation_and_zero_coefficients():
+    """Everything that ``==`` ignores must not change the hash."""
+    problems = [
+        _with_representation(rep, quadratic_zero=True)
+        for rep in (Representation.DENSE, Representation.CSR, Representation.DOK)
+    ]
+    problems.append(_with_representation(Representation.DENSE))
+    assert all(p == problems[0] for p in problems)
+    assert len({hash(p) for p in problems}) == 1
+
+
+def test_int_and_float_coefficients_are_equal_with_equal_hashes():
+    """``1`` and ``1.0`` are the same number, so ``==`` and ``hash`` must agree."""
+    ints, floats = OptimizationProblem(), OptimizationProblem()
+    for p, value in ((ints, 1), (floats, 1.0)):
+        p.integer_var(0, 5, "x")
+        p.minimize(constant=value, linear={"x": value})
+        p.linear_constraint({"x": value}, "<=", value)
+    assert ints == floats
+    assert hash(ints) == hash(floats)
+
+
+def test_equal_problems_have_equal_hashes(problem):
+    """The hash is consistent with ``==``, also when used in sets and dictionaries."""
+    restored = type(problem).from_dict(problem.to_dict())
+    assert restored == problem
+    assert hash(restored) == hash(problem)
+    assert len({problem, restored}) == 1
+    assert {problem: "value"}[restored] == "value"
+
+
+_MUTATIONS = {
+    "name": lambda p: setattr(p, "name", "other"),
+    "variable_bound": lambda p: setattr(p.get_variable("b"), "upperbound", 6),
+    "extra_variable": lambda p: p.integer_var(0, 1, "extra"),
+    "objective_constant": lambda p: setattr(p.objective, "constant", 9.0),
+    "objective_name": lambda p: setattr(p.objective, "_name", "z"),
+    "linear_constraint_coefficient": lambda p: p.linear_constraints[0].linear.__setitem__("a", 7),
+    "linear_constraint_rhs": lambda p: setattr(p.linear_constraints[0], "rhs", 5),
+    "quadratic_constraint_sense": lambda p: setattr(p.quadratic_constraints[0], "sense", "<="),
+    "removed_higher_order_constraint": lambda p: p.remove_higher_order_constraint(0),
+    "added_linear_constraint": lambda p: p.linear_constraint({"a": 1}, "==", 0, "new"),
+    "status": lambda p: setattr(p, "_status", OptimizationProblem.Status.INFEASIBLE),
+}
+
+
+@pytest.mark.parametrize("mutate", list(_MUTATIONS.values()), ids=list(_MUTATIONS))
+def test_content_change_breaks_eq_and_hash(mutate):
+    """Every kind of element takes part in ``==`` and in ``hash``."""
+    reference, changed = _constrained(), _constrained()
+    assert reference == changed
+    mutate(changed)
+    assert changed != reference
+    assert hash(changed) != hash(reference)
+
+
+def test_eq_across_classes_and_types():
+    """Single- and multi-objective problems are never equal, and other types are not problems."""
+    assert OptimizationProblem() != MultiObjectiveProblem()
+    assert OptimizationProblem() != "problem"
+    # ``==`` would fall back to the reflected operation, so call the method to see the sentinel.
+    assert OptimizationProblem().__eq__(1) is NotImplemented
+
+
+def test_eq_is_reflexive_with_nan():
+    """A problem equals itself even if it holds NaN, as ``math.isclose`` would not say."""
+
+    def build():
+        problem = OptimizationProblem()
+        problem.continuous_var(name="x")
+        problem.minimize(constant=float("nan"))
+        return problem
+
+    first, second = build(), build()
+    assert first == first  # pylint: disable=comparison-with-itself
+    assert first in {first}
+    # Distinct problems that hold NaN follow the NaN semantics of ``==`` and are not equal.
+    assert first != second
+
+
+def test_metadata_does_not_affect_equality_or_hash():
+    """Free-form metadata takes part in neither ``==``, ``isclose`` nor ``hash``."""
+    first, second = _constrained(), _constrained()
+    second.metadata = {"other": [1, 2], "unhashable": {"a": {"b": []}}}
+    assert first.metadata != second.metadata
+    assert first == second
+    assert first.isclose(second)
+    assert hash(first) == hash(second)
+    assert len({first, second}) == 1
+    second.metadata = {}
+    assert first == second
+
+
+def test_metadata_that_json_changes_still_round_trips_equal():
+    """Metadata is normalized by JSON (tuples become lists), which does not affect ``==``."""
+    problem = OptimizationProblem()
+    problem.metadata = {"point": (1, 2)}
+    restored = OptimizationProblem.from_dict(problem.to_dict())
+    assert restored == problem
+    assert restored.metadata == {"point": [1, 2]}
+
+
+def test_metadata_is_cleared_and_validated():
+    """``clear`` resets metadata, and only dictionaries are accepted."""
+    problem = OptimizationProblem()
+    problem.metadata["k"] = 1
+    problem.clear()
+    assert not problem.metadata
+    with pytest.raises(OptimizationError):
+        problem.metadata = [1]  # type: ignore[assignment]
+
+
+# ----------------------------------------------------------------------------------------- isclose
 
 
 def _perturbed(delta):
@@ -237,21 +372,23 @@ def _perturbed(delta):
     return base, OptimizationProblem.from_dict(data)
 
 
-def test_equality_is_exact():
-    """``==`` does not tolerate even tiny numerical differences."""
-    base, shifted = _perturbed(1e-12)
-    assert base != shifted
-    assert base == _perturbed(0.0)[1]
-
-
-def test_isclose_tolerance():
-    """``isclose`` accepts differences within the tolerance in every kind of number."""
-    base, shifted = _perturbed(1e-9)
-    assert base.isclose(shifted)
-    assert shifted.isclose(base)
-    assert not base.isclose(_perturbed(1e-5)[1])
-    assert base.isclose(_perturbed(1e-5)[1], rel_tol=1e-3, abs_tol=1e-3)
-    assert not base.isclose(shifted, rel_tol=0.0, abs_tol=0.0)
+@pytest.mark.parametrize(
+    ("delta", "tolerances", "close"),
+    [
+        pytest.param(0.0, {}, True, id="identical"),
+        pytest.param(1e-9, {}, True, id="1e-9_within_default_tolerance"),
+        pytest.param(1e-5, {}, False, id="1e-5_beyond_default_tolerance"),
+        pytest.param(1e-5, {"rel_tol": 1e-3, "abs_tol": 1e-3}, True, id="1e-5_within_loose"),
+        pytest.param(1e-9, {"rel_tol": 0.0, "abs_tol": 0.0}, False, id="1e-9_exact"),
+        pytest.param(1e-12, {"rel_tol": 0.0, "abs_tol": 0.0}, False, id="1e-12_exact"),
+    ],
+)
+def test_isclose_accepts_shift_within_tolerance(delta, tolerances, close):
+    """Every kind of number is compared with the tolerance, and ``==`` is always exact."""
+    base, shifted = _perturbed(delta)
+    assert base.isclose(shifted, **tolerances) is close
+    assert shifted.isclose(base, **tolerances) is close
+    assert (base == shifted) is (not delta)
 
 
 def test_isclose_treats_missing_coefficients_as_zero():
@@ -281,126 +418,7 @@ def test_isclose_is_strict_for_non_numeric_differences():
     assert reference.isclose(reference)
 
 
-def test_equality_detects_differences():
-    """Every kind of element takes part in the comparison."""
-    reference = _constrained()
-    assert reference == _constrained()
-
-    def changed(mutate):
-        other = _constrained()
-        mutate(other)
-        return other
-
-    assert reference != changed(lambda p: setattr(p, "name", "other"))
-    assert reference != changed(lambda p: setattr(p.get_variable("b"), "upperbound", 6))
-    assert reference != changed(lambda p: setattr(p.objective, "constant", 9.0))
-    assert reference != changed(lambda p: setattr(p.objective, "_name", "z"))
-    assert reference != changed(lambda p: p.linear_constraints[0].linear.__setitem__("a", 7))
-    assert reference != changed(lambda p: setattr(p.linear_constraints[0], "rhs", 5))
-    assert reference != changed(lambda p: setattr(p.quadratic_constraints[0], "sense", "<="))
-    assert reference != changed(lambda p: p.remove_higher_order_constraint(0))
-    assert reference != changed(
-        lambda p: setattr(p, "_status", OptimizationProblem.Status.INFEASIBLE)
-    )
-
-
-def test_equality_across_classes_and_types():
-    """Single- and multi-objective problems are never equal, and other types are not problems."""
-    assert OptimizationProblem() != MultiObjectiveProblem()
-    assert OptimizationProblem() != "problem"
-    assert OptimizationProblem().__eq__(1) is NotImplemented
-
-
-def test_equal_problems_have_equal_hashes(problem):
-    """The hash is consistent with ``==``, also across storage representations."""
-    restored = type(problem).from_dict(problem.to_dict())
-    assert restored == problem
-    assert hash(restored) == hash(problem)
-    assert len({problem, restored}) == 1
-    assert {problem: "value"}[restored] == "value"
-
-
-def test_hash_ignores_representation_and_zero_coefficients():
-    """Everything that ``==`` ignores must not change the hash."""
-    problems = []
-    for rep in (Representation.DENSE, Representation.CSR, Representation.DOK):
-        problem = OptimizationProblem("p")
-        problem.binary_var_list(3)
-        problem.minimize(
-            linear=[1, 0, 2],
-            quadratic={(0, 1): 1, (1, 2): 0},
-            linear_representation=rep,
-            quadratic_representation=rep,
-        )
-        problems.append(problem)
-    assert problems[0] == problems[1] == problems[2]
-    assert len({hash(p) for p in problems}) == 1
-
-    ints, floats = OptimizationProblem(), OptimizationProblem()
-    for p, value in ((ints, 1), (floats, 1.0)):
-        p.integer_var(0, 5, "x")
-        p.minimize(constant=value, linear={"x": value})
-        p.linear_constraint({"x": value}, "<=", value)
-    assert ints == floats
-    assert hash(ints) == hash(floats)
-
-
-def test_metadata_does_not_affect_equality_or_hash():
-    """Free-form metadata takes part in neither ``==``, ``isclose`` nor ``hash``."""
-    first, second = _constrained(), _constrained()
-    second.metadata = {"other": [1, 2], "unhashable": {"a": {"b": []}}}
-    assert first.metadata != second.metadata
-    assert first == second
-    assert first.isclose(second)
-    assert hash(first) == hash(second)
-    assert len({first, second}) == 1
-    second.metadata = {}
-    assert first == second
-
-
-def test_metadata_that_json_changes_still_round_trips_equal():
-    """Metadata is normalized by JSON (tuples become lists), which does not affect ``==``."""
-    problem = OptimizationProblem()
-    problem.metadata = {"point": (1, 2)}
-    restored = OptimizationProblem.from_dict(problem.to_dict())
-    assert restored == problem
-    assert restored.metadata == {"point": [1, 2]}
-
-
-def test_hash_covers_variables_and_constraints():
-    """Changing a variable or a constraint changes the hash."""
-    reference = _constrained()
-
-    def changed(mutate):
-        other = _constrained()
-        mutate(other)
-        return other
-
-    variants = [
-        changed(lambda p: setattr(p.get_variable("b"), "upperbound", 6)),
-        changed(lambda p: p.integer_var(0, 1, "extra")),
-        changed(lambda p: p.linear_constraints[0].linear.__setitem__("a", 7)),
-        changed(lambda p: setattr(p.linear_constraints[0], "rhs", 5)),
-        changed(lambda p: setattr(p.quadratic_constraints[0], "sense", "<=")),
-        changed(lambda p: p.remove_higher_order_constraint(0)),
-        changed(lambda p: p.linear_constraint({"a": 1}, "==", 0, "new")),
-        changed(lambda p: setattr(p.objective, "constant", 9.0)),
-    ]
-    assert all(variant != reference for variant in variants)
-    assert all(hash(variant) != hash(reference) for variant in variants)
-
-
-def test_metadata_is_cleared_and_validated():
-    """``clear`` resets metadata, and only dictionaries are accepted."""
-    problem = OptimizationProblem()
-    problem.metadata["k"] = 1
-    problem.clear()
-    assert not problem.metadata
-    with pytest.raises(OptimizationError):
-        problem.metadata = [1]  # type: ignore[assignment]
-
-
-# ------------------------------------------------------------------------------------- errors
+# ----------------------------------------------------------------------------------------- errors
 
 
 def test_to_dict_rejects_bad_metadata():
@@ -429,44 +447,70 @@ def _bad(mutate):
     return data
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda d: d.update(format="other"),
-        lambda d: d.update(version=SCHEMA_VERSION + 1),
-        lambda d: d.update(version="1"),
-        lambda d: d.update(type="Unknown"),
-        lambda d: d.pop("variables"),
-        lambda d: d.update(status="BROKEN"),
-        lambda d: d.update(metadata=[]),
-        lambda d: d["variables"][0].update(vartype="STRING"),
-        lambda d: d["variables"][0].update(lowerbound=True),
-        lambda d: d["variables"][0].update(lowerbound=float("nan")),
-        lambda d: d["variables"].append(dict(d["variables"][0])),
-        lambda d: d["objectives"].clear(),
-        lambda d: d["objectives"][0].update(sense="UP"),
-        lambda d: d["objectives"][0]["linear"]["terms"].append([99, 1.0]),
-        lambda d: d["objectives"][0]["linear"]["terms"].append([0]),
-        lambda d: d["objectives"][0]["linear"].update(representation="csc"),
-        lambda d: d["objectives"][0]["quadratic"]["terms"].append([0, 1]),
-        lambda d: d["objectives"][0]["higher_order"].update({"2": [[[0, 1], 1.0]]}),
-        lambda d: d["objectives"][0]["higher_order"].update({"3": [[[0, 1], 1.0]]}),
-        lambda d: d["objectives"][0]["higher_order"].update({"x": []}),
-        lambda d: d["linear_constraints"][0].update(sense="<="),
-        lambda d: d["linear_constraints"][0].pop("rhs"),
-        lambda d: d["linear_constraints"].append(dict(d["linear_constraints"][0])),
-    ],
-)
+_CORRUPTIONS = {
+    "format_other": lambda d: d.update(format="other"),
+    "version_too_new": lambda d: d.update(version=SCHEMA_VERSION + 1),
+    "version_not_int": lambda d: d.update(version="1"),
+    "type_unknown": lambda d: d.update(type="Unknown"),
+    "variables_missing": lambda d: d.pop("variables"),
+    "status_unknown": lambda d: d.update(status="BROKEN"),
+    "metadata_not_dict": lambda d: d.update(metadata=[]),
+    "vartype_unknown": lambda d: d["variables"][0].update(vartype="STRING"),
+    "lowerbound_bool": lambda d: d["variables"][0].update(lowerbound=True),
+    "lowerbound_nan": lambda d: d["variables"][0].update(lowerbound=float("nan")),
+    "variable_name_duplicated": lambda d: d["variables"].append(dict(d["variables"][0])),
+    "objectives_empty": lambda d: d["objectives"].clear(),
+    "objective_sense_unknown": lambda d: d["objectives"][0].update(sense="UP"),
+    "linear_index_out_of_range": lambda d: d["objectives"][0]["linear"]["terms"].append([99, 1.0]),
+    "linear_term_too_short": lambda d: d["objectives"][0]["linear"]["terms"].append([0]),
+    "linear_representation_unknown": lambda d: d["objectives"][0]["linear"].update(
+        representation="csc"
+    ),
+    "quadratic_term_too_short": lambda d: d["objectives"][0]["quadratic"]["terms"].append([0, 1]),
+    "higher_order_2_not_allowed": lambda d: d["objectives"][0]["higher_order"].update(
+        {"2": [[[0, 1], 1.0]]}
+    ),
+    "higher_order_term_of_wrong_order": lambda d: d["objectives"][0]["higher_order"].update(
+        {"3": [[[0, 1], 1.0]]}
+    ),
+    "higher_order_key_not_number": lambda d: d["objectives"][0]["higher_order"].update({"x": []}),
+    "higher_order_key_not_canonical": lambda d: d["objectives"][0]["higher_order"].update(
+        {"03": []}
+    ),
+    "constraint_sense_is_not_a_name": lambda d: d["linear_constraints"][0].update(sense="<="),
+    "constraint_rhs_missing": lambda d: d["linear_constraints"][0].pop("rhs"),
+    "constraint_name_duplicated": lambda d: d["linear_constraints"].append(
+        dict(d["linear_constraints"][0])
+    ),
+    # Duplicate terms are rejected, never overwritten or summed.
+    "linear_term_duplicated": lambda d: d["objectives"][0]["linear"]["terms"].append([0, 5.0]),
+    "quadratic_term_duplicated": lambda d: d["objectives"][0]["quadratic"]["terms"].append(
+        [0, 1, 5.0]
+    ),
+    "higher_order_term_duplicated": lambda d: d["objectives"][0]["higher_order"]["3"].append(
+        [[0, 1, 2], 5.0]
+    ),
+    # Indices must be ascending, as in the schema.
+    "quadratic_indices_descending": lambda d: d["objectives"][0]["quadratic"]["terms"].append(
+        [1, 0, 5.0]
+    ),
+    "higher_order_indices_descending": lambda d: d["objectives"][0]["higher_order"]["3"].append(
+        [[2, 1, 0], 5.0]
+    ),
+}
+
+
+@pytest.mark.parametrize("mutate", list(_CORRUPTIONS.values()), ids=list(_CORRUPTIONS))
 def test_invalid_dictionaries_are_rejected(mutate):
     """Malformed input raises ``OptimizationError``, never a bare ``KeyError``/``TypeError``."""
     with pytest.raises(OptimizationError):
-        problem_from_dict(_bad(mutate))
+        problem_from_dict(_bad(mutate), BaseOptimizationProblem)
 
 
 def test_not_a_dictionary_is_rejected():
     """Non-objects are rejected."""
     with pytest.raises(OptimizationError):
-        problem_from_dict([])  # type: ignore[arg-type]
+        problem_from_dict([], BaseOptimizationProblem)  # type: ignore[arg-type]
 
 
 def test_class_mismatch_is_rejected():
@@ -484,15 +528,24 @@ def test_invalid_json_is_rejected(text):
         BaseOptimizationProblem.from_json(text)
 
 
+@pytest.mark.parametrize("source", ["", "  [1]", "no_such_file.json"])
+def test_string_that_is_not_json_is_read_as_a_missing_file(source):
+    """A string that does not start with ``{`` is a path, and a bad path is an ``OptimizationError``."""
+    with pytest.raises(OptimizationError, match="file path"):
+        BaseOptimizationProblem.from_json(source)
+
+
+def test_file_with_invalid_json_is_rejected(tmp_path):
+    """The content of a file is validated like a JSON string."""
+    path = tmp_path / "bad.json"
+    path.write_text("[1]", encoding="utf-8")
+    with pytest.raises(OptimizationError):
+        BaseOptimizationProblem.from_json(path)
+
+
 def test_from_dict_does_not_mutate_input():
     """The input dictionary is left untouched."""
     data = _constrained().to_dict()
     snapshot = copy.deepcopy(data)
     OptimizationProblem.from_dict(data)
     assert data == snapshot
-
-
-def test_module_functions_match_methods():
-    """The module-level functions are what the methods call."""
-    problem = _constrained()
-    assert problem_to_dict(problem) == problem.to_dict()
