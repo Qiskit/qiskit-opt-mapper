@@ -86,6 +86,17 @@ from .variable import VarType
 if TYPE_CHECKING:
     from .base_optimization_problem import BaseOptimizationProblem
 
+__all__ = [
+    "FORMAT",
+    "MIN_HIGHER_ORDER",
+    "SCHEMA_VERSION",
+    "nonzero_terms",
+    "problem_from_dict",
+    "problem_from_json",
+    "problem_to_dict",
+    "problem_to_json",
+]
+
 FORMAT = "qiskit_opt_mapper.problem"
 """Value of the ``format`` field of a serialized problem."""
 
