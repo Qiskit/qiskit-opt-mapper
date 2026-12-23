@@ -18,6 +18,7 @@ import gc
 import io
 import json
 import math
+import threading
 
 import numpy as np
 import pytest
@@ -31,7 +32,11 @@ from qiskit_addon_opt_mapper import (
     converters,
 )
 from qiskit_addon_opt_mapper.problems import ObjSense, Representation
-from qiskit_addon_opt_mapper.problems.serialization import SCHEMA_VERSION, problem_from_dict
+from qiskit_addon_opt_mapper.problems.serialization import (
+    SCHEMA_VERSION,
+    nonzero_terms,
+    problem_from_dict,
+)
 
 
 def _constrained() -> OptimizationProblem:
@@ -727,3 +732,166 @@ def test_path_whose_name_starts_with_a_brace_is_read_as_a_file(tmp_path):
     path = tmp_path / "{problem}.json"
     problem.to_json(path)
     assert OptimizationProblem.from_json(path) == problem
+
+
+def test_metadata_that_cannot_be_deep_copied_is_copied_shallowly():
+    """Converters still work if the metadata holds, e.g., a lock, and share that object."""
+    lock = threading.Lock()
+    problem = _with_metadata()
+    problem.metadata = {"lock": lock, "xs": [1]}
+    substituted = problem.substitute_variables(constants={"x": 1})
+    assert substituted.metadata == problem.metadata
+    assert substituted.metadata is not problem.metadata
+    assert substituted.metadata["lock"] is lock
+    converted = converters.LinearInequalityToPenalty().convert(_with_metadata())
+    assert converted.metadata == {"source": "test", "nested": {"xs": [1, 2]}}
+
+
+def test_circular_metadata_is_rejected():
+    """Metadata that contains itself is an ``OptimizationError``, not a ``RecursionError``."""
+    problem = OptimizationProblem()
+    metadata: dict = {}
+    metadata["self"] = metadata
+    problem.metadata = metadata
+    with pytest.raises(OptimizationError, match="metadata"):
+        problem.to_dict()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("constant", 10**400), ("constant", -(10**400)), ("constant", np.float64("inf"))],
+)
+def test_numbers_too_large_for_a_float_are_rejected(key, value):
+    """Integers that overflow a float are rejected like infinite floats, when reading."""
+    data = _constrained().to_dict()
+    data["objectives"][0][key] = value
+    with pytest.raises(OptimizationError, match="finite"):
+        OptimizationProblem.from_dict(data)
+
+
+def test_json_with_too_large_integers_is_rejected():
+    """Integers in JSON that overflow a float, or that Python does not parse, are rejected."""
+    text = _constrained().to_json()
+    for digits in (400, 5000):
+        bad = text.replace('"constant": 1.5', f'"constant": 1{"0" * digits}', 1)
+        assert bad != text
+        with pytest.raises(OptimizationError):
+            OptimizationProblem.from_json(bad)
+
+
+def test_deeply_nested_json_is_rejected():
+    """Nesting deeper than the recursion limit is an ``OptimizationError``."""
+    text = '{"metadata": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    with pytest.raises(OptimizationError, match="Invalid JSON"):
+        OptimizationProblem.from_json(text)
+
+
+def test_isclose_is_reflexive_with_nan():
+    """Like ``==``, ``isclose`` says that a problem holding NaN is close to itself."""
+    problem = OptimizationProblem()
+    problem.continuous_var(name="x")
+    problem.minimize(constant=float("nan"))
+    assert problem == problem  # pylint: disable=comparison-with-itself
+    assert problem.isclose(problem)
+
+
+@pytest.mark.parametrize("key", ["variables", "linear_constraints", "quadratic_constraints"])
+def test_empty_names_are_rejected(key):
+    """An empty name would be replaced by a generated one, so it is rejected."""
+    data = _constrained().to_dict()
+    data[key][0]["name"] = ""
+    with pytest.raises(OptimizationError, match="must not be empty"):
+        OptimizationProblem.from_dict(data)
+
+
+def test_clear_resets_metadata():
+    """``clear`` deletes the metadata, as documented."""
+    problem = _constrained()
+    problem.clear()
+    assert problem.metadata == {}
+
+
+def test_higher_order_term_in_two_expressions_is_added():
+    """A term that two ``higher_order`` entries hold keeps the sum of its coefficients."""
+    for build in ("objective", "constraint"):
+        problem = OptimizationProblem()
+        problem.binary_var_list(3)
+        higher_order = {3: {(0, 1, 2): 1.0}, 4: {(0, 1, 2): 2.0}}
+        if build == "objective":
+            problem.minimize(higher_order=higher_order)
+            element = problem.objective
+        else:
+            problem.minimize()
+            problem.higher_order_constraint(higher_order=higher_order, sense="<=", rhs=5)
+            element = problem.higher_order_constraints[0]
+        assert nonzero_terms(element) == {(0, 1, 2): 3.0}
+        restored = OptimizationProblem.from_json(problem.to_json())
+        assert restored == problem
+        if build == "objective":
+            assert restored.objective.evaluate([1, 1, 1]) == problem.objective.evaluate([1, 1, 1])
+
+
+def test_higher_order_coefficients_that_cancel_out_are_dropped():
+    """Coefficients that add up to zero leave no term."""
+    problem = OptimizationProblem()
+    problem.binary_var_list(3)
+    problem.minimize(higher_order={3: {(0, 1, 2): 1.0}, 4: {(0, 1, 2): -1.0}})
+    assert not nonzero_terms(problem.objective)
+    assert problem.to_dict()["objectives"][0]["higher_order"] == {}
+
+
+@pytest.mark.parametrize(
+    "converter",
+    [
+        converters.BinaryToSpin,
+        converters.SpinToBinary,
+        converters.IntegerToBinary,
+        converters.InequalityToEquality,
+        converters.MaximizeToMinimize,
+        converters.OptimizationProblemToQubo,
+    ],
+)
+def test_converters_that_deep_copy_work_with_metadata_that_cannot_be_deep_copied(converter):
+    """``copy.deepcopy`` of a problem falls back to a shallow copy of its metadata, too."""
+    lock = threading.Lock()
+    problem = _with_metadata()
+    problem.maximize(linear={"x": 1, "y": 2})
+    problem.metadata = {"lock": lock}
+    converted = converter().convert(problem)
+    assert converted.metadata["lock"] is lock
+
+
+def test_deepcopy_copies_metadata_and_keeps_shared_references():
+    """A deep copy has its own metadata, and objects shared with the problem stay shared."""
+    problem = _constrained()
+    shared = [1]
+    problem.metadata = {"a": shared, "b": shared}
+    copied = copy.deepcopy(problem)
+    assert copied == problem
+    assert copied.metadata == problem.metadata
+    assert copied.metadata["a"] is copied.metadata["b"]
+    assert copied.metadata["a"] is not shared
+    assert copied.variables[0]._optimization_problem is copied  # pylint: disable=protected-access
+
+
+def test_content_hash_is_stable_with_nan():
+    """The content hash of an unchanged problem holding NaN does not change."""
+    problem = OptimizationProblem()
+    problem.continuous_var(name="x")
+    problem.continuous_var(name="y")
+    problem.minimize(linear={"x": float("nan")}, quadratic={("x", "y"): float("nan")})
+    assert problem.hash_problem_data() == problem.hash_problem_data()
+
+
+def test_zero_dimensional_array_rhs_is_serialized_and_hashed():
+    """A right-hand side given as a 0-d array, e.g., from ``np.sum``, is a number."""
+    problem = OptimizationProblem()
+    problem.binary_var("a")
+    problem.minimize(linear={"a": 1})
+    problem.linear_constraint({"a": 1}, "<=", np.sum(np.array([0.5, 0.5])) * np.ones(()))
+    problem.linear_constraint({"a": 1}, ">=", np.array(0))
+    data = problem.to_dict()
+    assert [c["rhs"] for c in data["linear_constraints"]] == [1.0, 0]
+    restored = OptimizationProblem.from_dict(data)
+    assert restored == problem
+    assert restored.hash_problem_data() == problem.hash_problem_data()

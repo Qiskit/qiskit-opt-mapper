@@ -61,13 +61,49 @@ def _isclose_with_abs_tol(a: float, b: float) -> bool:
     return isclose(a, b, abs_tol=_FEASIBILITY_ABS_TOL)
 
 
+_NAN = float("nan")
+"""The NaN that stands for every NaN in a hash, because Python hashes each NaN object by identity."""
+
+
 def _freeze(content: object) -> object:
-    """Turns the nested tuples and dictionaries of ``_content`` into a hashable value."""
+    """Turns the nested tuples and dictionaries of ``_content`` into a hashable value.
+
+    Every NaN becomes the same object, so that the hash of an unchanged problem does not change,
+    and a 0-d array, e.g., a right-hand side computed with ``np.sum``, becomes its element.
+    """
     if isinstance(content, dict):
         return frozenset((key, _freeze(value)) for key, value in content.items())
     if isinstance(content, tuple):
         return tuple(_freeze(item) for item in content)
+    if isinstance(content, ndarray) and content.ndim == 0:
+        return _freeze(content.item())
+    if isinstance(content, Real) and content != content:  # pylint: disable=comparison-with-itself
+        return _NAN
     return content
+
+
+def _copy_metadata(metadata: dict[str, object], memo: dict[int, object] | None = None) -> dict:
+    """Returns a deep copy of ``metadata``, or a shallow one if it cannot be deep-copied.
+
+    ``memo`` is the memo of an enclosing :func:`copy.deepcopy`. It is updated only if the deep
+    copy succeeds, so that it does not keep partial copies.
+    """
+    scratch = dict(memo) if memo is not None else {}
+    try:
+        copied = copy.deepcopy(metadata, scratch)
+    except Exception:  # pylint: disable=broad-exception-caught
+        # ``deepcopy`` can call arbitrary ``__deepcopy__`` and ``__reduce__`` methods, so any
+        # exception means the same: the metadata cannot be deep-copied, e.g., it holds a lock.
+        return dict(metadata)
+    if memo is not None:
+        # ``deepcopy`` keeps the copied objects alive in a list stored under the id of its memo.
+        # That entry must not move into ``memo`` under the id of ``scratch``, which Python reuses
+        # once ``scratch`` is gone, so its objects go to the list of ``memo`` instead.
+        keep_alive = scratch.pop(id(scratch), [])
+        memo.update(scratch)
+        if keep_alive:
+            memo.setdefault(id(memo), []).extend(keep_alive)  # type: ignore[attr-defined]
+    return copied
 
 
 def _content_close(x: object, y: object, rel_tol: float, abs_tol: float) -> bool:
@@ -186,7 +222,7 @@ class BaseOptimizationProblem(ABC):
         """Clears the optimization problem.
 
         i.e., deletes all variables, constraints, the
-        objective function as well as the name.
+        objective function as well as the name and the :attr:`metadata`, and resets the status.
         """
         self._name = ""
         self._status = BaseOptimizationProblem.Status.VALID
@@ -363,6 +399,9 @@ class BaseOptimizationProblem(ABC):
         """
         if not isinstance(other, BaseOptimizationProblem):
             return False
+        # As in ``__eq__``, a problem is close to itself even if it contains NaN.
+        if self is other:
+            return True
         return _content_close(self._content(), other._content(), rel_tol, abs_tol)
 
     def to_dict(self) -> dict[str, object]:
@@ -442,13 +481,38 @@ class BaseOptimizationProblem(ABC):
 
         Converters build their output from this problem, so the metadata carries over to it. The
         new problem holds a deep copy of the metadata, so that changing it does not change the
-        metadata of this problem.
+        metadata of this problem. If the metadata holds objects that cannot be deep-copied, e.g.,
+        a lock, the new problem holds a shallow copy, which shares those objects.
 
         Returns:
             A new problem without variables, constraints and objectives.
         """
         problem = type(self)(name=self.name)
-        problem.metadata = copy.deepcopy(self.metadata)
+        problem.metadata = _copy_metadata(self.metadata)
+        return problem
+
+    def __deepcopy__(self: _T, memo: dict[int, object]) -> _T:
+        """Returns a deep copy of this problem.
+
+        The metadata is copied like in :meth:`_new_empty`: deeply, or shallowly if it holds objects
+        that cannot be deep-copied, e.g., a lock. Many converters deep-copy their input, so this
+        keeps them working with any metadata.
+
+        Args:
+            memo: The memo of :func:`copy.deepcopy`.
+
+        Returns:
+            The copy.
+        """
+        cls = type(self)
+        problem = cls.__new__(cls)
+        # Registered first, because the variables and constraints refer back to the problem.
+        memo[id(self)] = problem
+        for key, value in self.__dict__.items():
+            if key == "_metadata":
+                setattr(problem, key, _copy_metadata(value, memo))
+            else:
+                setattr(problem, key, copy.deepcopy(value, memo))
         return problem
 
     @property
@@ -477,8 +541,11 @@ class BaseOptimizationProblem(ABC):
         It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
         JSON-serializable at that point, with strings as keys. It does not take part in ``==``,
         :meth:`isclose` or :meth:`hash_problem_data`. Converters and
-        :meth:`substitute_variables` copy it into the problem they create, and a problem rebuilt by
-        :meth:`from_dict` or :meth:`from_json` holds its own copy.
+        :meth:`substitute_variables` copy it into the problem they create, deeply if possible.
+        A converter that has nothing to change may return its input problem itself, e.g.,
+        :class:`~qiskit_addon_opt_mapper.converters.MaximizeToMinimize` on a minimization problem,
+        so its result has the same metadata object. A problem rebuilt by :meth:`from_dict` or
+        :meth:`from_json` holds its own copy.
 
         Returns:
             The metadata dictionary.

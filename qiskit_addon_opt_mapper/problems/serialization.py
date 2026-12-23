@@ -136,6 +136,10 @@ def nonzero_terms(element: _Element) -> dict[tuple[int, ...], float]:
     three or more indices for a higher-order term. Zero coefficients and the storage
     :class:`~qiskit_addon_opt_mapper.problems.Representation` of the expressions do not show.
 
+    A higher-order term can appear in two expressions, e.g., if ``higher_order`` was given as
+    ``{3: {(0, 1, 2): 1.0}, 4: {(0, 1, 2): 2.0}}``, because the order of an expression is the length
+    of its keys. Its coefficients are then added, as in the evaluation of the element.
+
     Args:
         element: The objective or constraint.
 
@@ -150,23 +154,46 @@ def nonzero_terms(element: _Element) -> dict[tuple[int, ...], float]:
             if v != 0:
                 terms[int(i), int(j)] = v
     if isinstance(element, HigherOrderConstraint | OptimizationObjective):
+        higher_order: dict[tuple[int, ...], float] = {}
         for expr in element.higher_order.values():
             for key, v in expr.to_dict().items():
-                if v != 0:
-                    terms[tuple(int(i) for i in key)] = v
+                index = tuple(int(i) for i in key)
+                higher_order[index] = higher_order.get(index, 0.0) + v
+        # Zeros are dropped after adding, because coefficients can cancel out.
+        terms.update((key, v) for key, v in higher_order.items() if v != 0)
     return terms
 
 
 # --------------------------------------------------------------------------- encoding
 
 
+def _short_repr(value: object, limit: int = 80) -> str:
+    """Returns ``repr(value)``, shortened to ``limit`` characters, e.g., for huge integers."""
+    try:
+        text = repr(value)
+    except ValueError:
+        # ``repr`` of an int with more digits than ``sys.get_int_max_str_digits()`` raises.
+        return f"<{type(value).__name__} that is too large to print>"
+    return text if len(text) <= limit else f"{text[: limit - 3]}..."
+
+
 def _num(value: object, what: str) -> int | float:
-    """Returns ``value`` as a plain, finite ``int`` or ``float``."""
+    """Returns ``value`` as a plain ``int`` or ``float`` that is finite as a float.
+
+    The problems store numbers as floats, so an integer that is too large for a float is rejected
+    like an infinite float. A 0-d array, e.g., the result of ``np.sum``, counts as its element.
+    """
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value.item()
     if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
-        raise OptimizationError(f"{what} must be a number, got {value!r}")
+        raise OptimizationError(f"{what} must be a number, got {_short_repr(value)}")
     out = int(value) if isinstance(value, int | np.integer) else float(value)
-    if not math.isfinite(out):
-        raise OptimizationError(f"{what} must be finite, got {value!r}")
+    try:
+        finite = math.isfinite(float(out))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise OptimizationError(f"{what} must be finite, got {_short_repr(value)}")
     return out
 
 
@@ -279,12 +306,13 @@ def problem_to_dict(problem: BaseOptimizationProblem) -> dict[str, object]:
         OptimizationError: If a number other than a variable bound is not finite, or if the
             metadata is not JSON-serializable, including if it has keys that are not strings.
     """
-    _check_metadata_keys(problem.metadata)
     try:
-        # Round trip through json to validate and to normalize (e.g., tuples become lists).
+        # Round trip through json to validate and to normalize (e.g., tuples become lists). This
+        # also rejects circular references, before the key check below walks the metadata.
         metadata = json.loads(json.dumps(problem.metadata, allow_nan=False))
-    except (TypeError, ValueError) as ex:
+    except (TypeError, ValueError, RecursionError) as ex:
         raise OptimizationError(f"The problem metadata is not JSON-serializable: {ex}") from ex
+    _check_metadata_keys(problem.metadata)
     return {
         "format": FORMAT,
         "version": SCHEMA_VERSION,
@@ -328,6 +356,17 @@ def _get(data: object, key: str, kind: type[_V], where: str) -> _V:
     if isinstance(value, bool) or not isinstance(value, kind):
         raise OptimizationError(f"Field '{key}' of {where} has an invalid type")
     return value
+
+
+def _get_name(data: object, where: str) -> str:
+    """Returns the nonempty name ``data["name"]`` of a variable or a constraint.
+
+    The problem would replace an empty name by a generated one, so the input is rejected instead.
+    """
+    name = _get(data, "name", str, where)
+    if not name:
+        raise OptimizationError(f"The name of {where} must not be empty")
+    return name
 
 
 def _get_number(data: object, key: str, where: str) -> int | float:
@@ -458,7 +497,7 @@ def _decode_variables(problem: BaseOptimizationProblem, variables: list) -> None
             _get_bound(var, "lowerbound", where),
             _get_bound(var, "upperbound", where),
             _enum(VarType, var, "vartype", where),
-            _get(var, "name", str, where),
+            _get_name(var, where),
             internal=True,
         )
 
@@ -492,7 +531,7 @@ def _decode_constraints(problem: BaseOptimizationProblem, data: dict[str, object
             add(
                 sense=_enum(ConstraintSense, con, "sense", where),
                 rhs=_get_number(con, "rhs", where),
-                name=_get(con, "name", str, where),
+                name=_get_name(con, where),
                 **parts,
             )
 
@@ -636,6 +675,8 @@ def problem_from_json(json_str_or_filepath: str | os.PathLike | io.TextIOBase, c
 
     try:
         data = json.loads(text, parse_constant=_reject_constant)
-    except json.JSONDecodeError as ex:
+    except (ValueError, RecursionError) as ex:
+        # ``ValueError`` covers ``json.JSONDecodeError`` and integers with more digits than
+        # Python converts, and ``RecursionError`` too deeply nested input.
         raise OptimizationError(f"Invalid JSON: {ex}") from ex
     return problem_from_dict(data, cls)
