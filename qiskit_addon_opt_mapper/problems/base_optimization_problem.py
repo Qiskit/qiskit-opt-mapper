@@ -12,12 +12,16 @@
 
 """Base Optimization Problem."""
 
+import copy
+import io
 import logging
+import os
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from enum import Enum
 from math import isclose
+from numbers import Real
 from typing import TypeAlias, TypeVar, cast
 from warnings import warn
 
@@ -34,6 +38,13 @@ from .linear_expression import Representation
 from .optimization_objective import ObjSense, OptimizationObjective
 from .optimization_problem_element import OptimizationProblemElement
 from .quadratic_constraint import QuadraticConstraint
+from .serialization import (
+    nonzero_terms,
+    problem_from_dict,
+    problem_from_json,
+    problem_to_dict,
+    problem_to_json,
+)
 from .variable import Variable, VarType
 
 logger = logging.getLogger(__name__)
@@ -48,6 +59,79 @@ _FEASIBILITY_ABS_TOL = 1e-9
 def _isclose_with_abs_tol(a: float, b: float) -> bool:
     """`math.isclose` with a non-zero default `abs_tol` for feasibility checks."""
     return isclose(a, b, abs_tol=_FEASIBILITY_ABS_TOL)
+
+
+_NAN = float("nan")
+"""The NaN that stands for every NaN in a hash, because Python hashes each NaN object by identity."""
+
+
+def _plain_number(value: object) -> object:
+    """Returns a numpy scalar or a one-element array, e.g., ``np.sum(...)``, as a Python number.
+
+    Constraints keep their right-hand side as given, so ``_content`` turns it, the constants and
+    the bounds into plain numbers before ``==``, :meth:`~BaseOptimizationProblem.isclose` and
+    :meth:`~BaseOptimizationProblem.hash_problem_data` see them. Other values are returned as is.
+    """
+    if (isinstance(value, ndarray) and value.size == 1) or isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _freeze(content: object) -> object:
+    """Turns the nested tuples and dictionaries of ``_content`` into a hashable value.
+
+    Every NaN becomes the same object, so that the hash of an unchanged problem does not change.
+    """
+    if isinstance(content, dict):
+        return frozenset((key, _freeze(value)) for key, value in content.items())
+    if isinstance(content, tuple):
+        return tuple(_freeze(item) for item in content)
+    if isinstance(content, Real) and content != content:  # pylint: disable=comparison-with-itself
+        return _NAN
+    return content
+
+
+def _copy_metadata(metadata: dict[str, object], memo: dict[int, object] | None = None) -> dict:
+    """Returns a deep copy of ``metadata``, or a shallow one if it cannot be deep-copied.
+
+    ``memo`` is the memo of an enclosing :func:`copy.deepcopy`. It is updated only if the deep
+    copy succeeds, so that it does not keep partial copies.
+    """
+    scratch = dict(memo) if memo is not None else {}
+    try:
+        copied = copy.deepcopy(metadata, scratch)
+    except Exception:  # pylint: disable=broad-exception-caught
+        # ``deepcopy`` can call arbitrary ``__deepcopy__`` and ``__reduce__`` methods, so any
+        # exception means the same: the metadata cannot be deep-copied, e.g., it holds a lock.
+        return dict(metadata)
+    if memo is not None:
+        # ``deepcopy`` keeps the copied objects alive in a list stored under the id of its memo.
+        # That entry must not move into ``memo`` under the id of ``scratch``, which Python reuses
+        # once ``scratch`` is gone, so its objects go to the list of ``memo`` instead.
+        keep_alive = scratch.pop(id(scratch), [])
+        memo.update(scratch)
+        if keep_alive:
+            memo.setdefault(id(memo), []).extend(keep_alive)  # type: ignore[attr-defined]
+    return copied
+
+
+def _content_close(x: object, y: object, rel_tol: float, abs_tol: float) -> bool:
+    """Compares two ``_content`` values: numbers by tolerance and everything else exactly.
+
+    A key that is missing from one of two dictionaries counts as a zero coefficient.
+    """
+    if isinstance(x, dict) and isinstance(y, dict):
+        return all(
+            _content_close(x.get(key, 0.0), y.get(key, 0.0), rel_tol, abs_tol)
+            for key in x.keys() | y.keys()
+        )
+    if isinstance(x, tuple) and isinstance(y, tuple):
+        return len(x) == len(y) and all(
+            _content_close(a, b, rel_tol, abs_tol) for a, b in zip(x, y, strict=True)
+        )
+    if isinstance(x, Real) and isinstance(y, Real):
+        return isclose(x, y, rel_tol=rel_tol, abs_tol=abs_tol)
+    return bool(x == y)
 
 
 CoeffLike = ndarray | dict[tuple[int | str, ...], float] | list
@@ -98,6 +182,7 @@ class BaseOptimizationProblem(ABC):
         self._name = ""
         self.name = name
         self._status = BaseOptimizationProblem.Status.VALID
+        self._metadata: dict[str, object] = {}
 
         self._variables: list[Variable] = []
         self._variables_index: dict[str, int] = {}
@@ -146,10 +231,11 @@ class BaseOptimizationProblem(ABC):
         """Clears the optimization problem.
 
         i.e., deletes all variables, constraints, the
-        objective function as well as the name.
+        objective function as well as the name and the :attr:`metadata`, and resets the status.
         """
         self._name = ""
         self._status = BaseOptimizationProblem.Status.VALID
+        self._metadata = {}
 
         self._variables.clear()
         self._variables_index.clear()
@@ -239,13 +325,213 @@ class BaseOptimizationProblem(ABC):
                 not given, the default of :class:`QuadraticExpression` applies.
         """
 
+    def __eq__(self, other: object) -> bool:
+        """Compares two problems by value, exactly.
+
+        Two problems are equal if they have the same class, name, status, variables, objectives
+        and constraints, with identical numbers. The :attr:`metadata` and the internal storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored. Use
+        :meth:`isclose` to compare up to a numerical tolerance.
+
+        NaN does not equal NaN, so a problem that contains NaN equals itself, but whether it equals
+        a copy of itself is unspecified.
+        """
+        if not isinstance(other, BaseOptimizationProblem):
+            return NotImplemented
+        # ``self is other`` keeps ``==`` reflexive for problems that contain NaN.
+        return self is other or self._content() == other._content()
+
+    # Problems are mutable and compare by value, so they are not hashable. Use
+    # :meth:`hash_problem_data` to key a dictionary by the content of a problem.
+    __hash__ = None  # type: ignore[assignment]
+
+    def hash_problem_data(self) -> int:
+        """Returns a hash of the class, name, status, variables, objectives and constraints.
+
+        Problems are mutable, so they are not hashable and cannot be members of a set or keys of a
+        dictionary. Use this hash instead, e.g., as a key that stands for the current content of a
+        problem. It is consistent with :meth:`__eq__`: equal problems have equal hashes, so it
+        ignores the :attr:`metadata`, the storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` and zero coefficients.
+
+        The hash changes when the problem is modified. Like :func:`hash` of a string, it is not
+        stable across Python processes, so do not store it. Computing it costs time linear in the
+        size of the problem.
+
+        Returns:
+            The hash of the content of the problem.
+        """
+        return hash(_freeze(self._content()))
+
+    def _content(self) -> tuple:
+        """Returns what ``==``, :meth:`hash_problem_data` and :meth:`isclose` compare.
+
+        The content is the class, name, status, variables, objectives and constraints. Objectives
+        and constraints hold their nonzero coefficients as a dictionary, see
+        :func:`~qiskit_addon_opt_mapper.problems.serialization.nonzero_terms`, so a missing
+        coefficient equals a zero one and the storage representation does not show. Bounds,
+        constants and right-hand sides are plain numbers, see :func:`_plain_number`. The metadata
+        is not part of it.
+        """
+        num = _plain_number
+        return (
+            type(self),
+            self.name,
+            self.status,
+            tuple(
+                (v.name, v.vartype, num(v.lowerbound), num(v.upperbound)) for v in self.variables
+            ),
+            tuple(
+                (o.name, o.sense, num(o.constant), nonzero_terms(o)) for o in self.iter_objectives()
+            ),
+            *(
+                tuple((c.name, c.sense, num(c.rhs), nonzero_terms(c)) for c in constraints)
+                for constraints in (
+                    self.linear_constraints,
+                    self.quadratic_constraints,
+                    self.higher_order_constraints,
+                )
+            ),
+        )
+
+    def isclose(
+        self, other: "BaseOptimizationProblem", rel_tol: float = 1e-7, abs_tol: float = 1e-7
+    ) -> bool:
+        """Checks whether this problem equals ``other`` up to a numerical tolerance.
+
+        Everything that :meth:`__eq__` compares is compared here, but numbers (coefficients,
+        constants, bounds and right-hand sides) ``x`` and ``y`` are considered equal if
+        ``|x - y| <= max(rel_tol * max(|x|, |y|), abs_tol)``, as in :func:`math.isclose`. A
+        coefficient that is missing from one problem counts as zero. Names, senses and types must
+        match exactly. The :attr:`metadata` and the internal storage
+        :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored.
+
+        Args:
+            other: The problem to compare with.
+            rel_tol: The relative tolerance.
+            abs_tol: The absolute tolerance.
+
+        Returns:
+            ``True`` if the problems are equal up to the tolerance, ``False`` otherwise,
+            including if ``other`` is not a problem of the same class.
+        """
+        if not isinstance(other, BaseOptimizationProblem):
+            return False
+        # As in ``__eq__``, a problem is close to itself even if it contains NaN.
+        if self is other:
+            return True
+        return _content_close(self._content(), other._content(), rel_tol, abs_tol)
+
+    def to_dict(self) -> dict[str, object]:
+        """Serializes this problem into a JSON-compatible dictionary.
+
+        The dictionary contains the problem type, name, status, metadata, variables,
+        objectives and all constraints. See :mod:`qiskit_addon_opt_mapper.problems.serialization`
+        for the schema.
+
+        Returns:
+            A dictionary from which :meth:`from_dict` rebuilds an equal problem.
+
+        Raises:
+            OptimizationError: if a number other than a variable bound is not finite, or the
+                metadata is not JSON-serializable or has keys that are not strings.
+        """
+        return problem_to_dict(self)
+
+    @classmethod
+    def from_dict(cls: type[_T], data: dict[str, object]) -> _T:
+        """Rebuilds a problem from a dictionary created by :meth:`to_dict`.
+
+        Called on :class:`BaseOptimizationProblem`, the class is chosen from the ``type`` field
+        of ``data``. Called on a concrete class, the ``type`` field must match it.
+
+        Args:
+            data: The serialized problem.
+
+        Returns:
+            The reconstructed problem.
+
+        Raises:
+            OptimizationError: if ``data`` is malformed, has an unsupported format or version,
+                or does not describe a problem of this class.
+        """
+        return problem_from_dict(data, cls)
+
+    def to_json(
+        self, filepath_or_buffer: str | os.PathLike | io.TextIOBase | None = None
+    ) -> str | None:
+        """Serializes this problem to JSON.
+
+        Args:
+            filepath_or_buffer: A file path or a writable text file object. If ``None``, the
+                JSON string is returned.
+
+        Returns:
+            The JSON string if ``filepath_or_buffer`` is ``None``, otherwise ``None``.
+
+        Raises:
+            OptimizationError: if a number other than a variable bound is not finite, or the
+                metadata is not JSON-serializable or has keys that are not strings.
+        """
+        return problem_to_json(self, filepath_or_buffer)
+
+    @classmethod
+    def from_json(cls: type[_T], json_str_or_filepath: str | os.PathLike | io.TextIOBase) -> _T:
+        """Rebuilds a problem from JSON created by :meth:`to_json`.
+
+        Args:
+            json_str_or_filepath: A JSON string, a path to a JSON file, or a readable text file
+                object. A string is read as JSON if its first non-blank character is ``{``, and
+                as a path otherwise. To read a file, prefer passing a :class:`pathlib.Path`,
+                which is always read as a path, even if its name starts with ``{``.
+
+        Returns:
+            The reconstructed problem.
+
+        Raises:
+            OptimizationError: if the JSON is invalid, the file cannot be read, or the JSON does
+                not describe a problem of this class.
+        """
+        return problem_from_json(json_str_or_filepath, cls)
+
     def _new_empty(self: _T) -> _T:
-        """Creates an empty problem of the same class and with the same name.
+        """Creates an empty problem of the same class, with the same name and metadata.
+
+        Converters build their output from this problem, so the metadata carries over to it. The
+        new problem holds a deep copy of the metadata, so that changing it does not change the
+        metadata of this problem. If the metadata holds objects that cannot be deep-copied, e.g.,
+        a lock, the new problem holds a shallow copy, which shares those objects.
 
         Returns:
             A new problem without variables, constraints and objectives.
         """
-        return type(self)(name=self.name)
+        problem = type(self)(name=self.name)
+        problem.metadata = _copy_metadata(self.metadata)
+        return problem
+
+    def __deepcopy__(self: _T, memo: dict[int, object]) -> _T:
+        """Returns a deep copy of this problem.
+
+        The metadata is copied like in :meth:`_new_empty`: deeply, or shallowly if it holds objects
+        that cannot be deep-copied, e.g., a lock. Many converters deep-copy their input, so this
+        keeps them working with any metadata.
+
+        Args:
+            memo: The memo of :func:`copy.deepcopy`.
+
+        Returns:
+            The copy.
+        """
+        cls = type(self)
+        problem = cls.__new__(cls)
+        # Registered first, because the variables and constraints refer back to the problem.
+        memo[id(self)] = problem
+        for key, value in self.__dict__.items():
+            if key == "_metadata":
+                setattr(problem, key, _copy_metadata(value, memo))
+            else:
+                setattr(problem, key, copy.deepcopy(value, memo))
+        return problem
 
     @property
     def name(self) -> str:
@@ -265,6 +551,43 @@ class BaseOptimizationProblem(ABC):
         """
         self._check_name(name, "Problem")
         self._name = name
+
+    @property
+    def metadata(self) -> dict[str, object]:
+        """Free-form metadata attached to the problem.
+
+        It is meant for plain, JSON-like data: dictionaries with string keys, lists, strings,
+        numbers, booleans and ``None``. Other objects can be stored, but they cannot be
+        serialized, and copies of the problem may share them or copy them in full, e.g., if they
+        refer to the problem itself.
+
+        It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
+        JSON-serializable at that point, with strings as keys. It does not take part in ``==``,
+        :meth:`isclose` or :meth:`hash_problem_data`. Converters and
+        :meth:`substitute_variables` copy it into the problem they create, deeply if possible.
+        A converter that has nothing to change may return its input problem itself, e.g.,
+        :class:`~qiskit_addon_opt_mapper.converters.MaximizeToMinimize` on a minimization problem,
+        so its result has the same metadata object. A problem rebuilt by :meth:`from_dict` or
+        :meth:`from_json` holds its own copy.
+
+        Returns:
+            The metadata dictionary.
+        """
+        return self._metadata
+
+    @metadata.setter
+    def metadata(self, metadata: dict[str, object]) -> None:
+        """Sets the metadata of the problem.
+
+        Args:
+            metadata: The metadata dictionary.
+
+        Raises:
+            OptimizationError: if ``metadata`` is not a dictionary.
+        """
+        if not isinstance(metadata, dict):
+            raise OptimizationError(f"metadata must be a dict, got {type(metadata).__name__}")
+        self._metadata = metadata
 
     @property
     def status(self) -> OptimizationProblemStatus:

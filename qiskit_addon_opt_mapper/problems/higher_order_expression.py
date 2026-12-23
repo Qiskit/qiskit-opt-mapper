@@ -30,6 +30,9 @@ from ..infinity import INFINITY
 from .linear_expression import ExpressionBounds
 from .optimization_problem_element import OptimizationProblemElement
 
+MIN_HIGHER_ORDER = 3
+"""The smallest order of a higher-order term. Smaller orders are linear and quadratic terms."""
+
 Index = int | str
 Key = tuple[Index, ...]
 _IntKey = tuple[int, ...]
@@ -126,8 +129,8 @@ class HigherOrderExpression(OptimizationProblemElement):
                         f"All dict keys must have the same length (uniform order). "
                         f"Found lengths { {order, k} } (offending key: {key!r})"
                     )
-            if order is None or order < 3:
-                raise ValueError(f"order must be >= 3, got {order}")
+            if order is None or order < MIN_HIGHER_ORDER:
+                raise ValueError(f"order must be >= {MIN_HIGHER_ORDER}, got {order}")
             self._order = order
 
             for key, v in coefficients.items():
