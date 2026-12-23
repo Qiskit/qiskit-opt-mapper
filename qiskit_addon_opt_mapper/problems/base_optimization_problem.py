@@ -65,18 +65,27 @@ _NAN = float("nan")
 """The NaN that stands for every NaN in a hash, because Python hashes each NaN object by identity."""
 
 
+def _plain_number(value: object) -> object:
+    """Returns a numpy scalar or a one-element array, e.g., ``np.sum(...)``, as a Python number.
+
+    Constraints keep their right-hand side as given, so ``_content`` turns it, the constants and
+    the bounds into plain numbers before ``==``, :meth:`~BaseOptimizationProblem.isclose` and
+    :meth:`~BaseOptimizationProblem.hash_problem_data` see them. Other values are returned as is.
+    """
+    if (isinstance(value, ndarray) and value.size == 1) or isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
 def _freeze(content: object) -> object:
     """Turns the nested tuples and dictionaries of ``_content`` into a hashable value.
 
-    Every NaN becomes the same object, so that the hash of an unchanged problem does not change,
-    and a 0-d array, e.g., a right-hand side computed with ``np.sum``, becomes its element.
+    Every NaN becomes the same object, so that the hash of an unchanged problem does not change.
     """
     if isinstance(content, dict):
         return frozenset((key, _freeze(value)) for key, value in content.items())
     if isinstance(content, tuple):
         return tuple(_freeze(item) for item in content)
-    if isinstance(content, ndarray) and content.ndim == 0:
-        return _freeze(content.item())
     if isinstance(content, Real) and content != content:  # pylint: disable=comparison-with-itself
         return _NAN
     return content
@@ -323,6 +332,9 @@ class BaseOptimizationProblem(ABC):
         and constraints, with identical numbers. The :attr:`metadata` and the internal storage
         :class:`~qiskit_addon_opt_mapper.problems.Representation` are ignored. Use
         :meth:`isclose` to compare up to a numerical tolerance.
+
+        NaN does not equal NaN, so a problem that contains NaN equals itself, but whether it equals
+        a copy of itself is unspecified.
         """
         if not isinstance(other, BaseOptimizationProblem):
             return NotImplemented
@@ -357,17 +369,23 @@ class BaseOptimizationProblem(ABC):
         The content is the class, name, status, variables, objectives and constraints. Objectives
         and constraints hold their nonzero coefficients as a dictionary, see
         :func:`~qiskit_addon_opt_mapper.problems.serialization.nonzero_terms`, so a missing
-        coefficient equals a zero one and the storage representation does not show. The metadata
+        coefficient equals a zero one and the storage representation does not show. Bounds,
+        constants and right-hand sides are plain numbers, see :func:`_plain_number`. The metadata
         is not part of it.
         """
+        num = _plain_number
         return (
             type(self),
             self.name,
             self.status,
-            tuple((v.name, v.vartype, v.lowerbound, v.upperbound) for v in self.variables),
-            tuple((o.name, o.sense, o.constant, nonzero_terms(o)) for o in self.iter_objectives()),
+            tuple(
+                (v.name, v.vartype, num(v.lowerbound), num(v.upperbound)) for v in self.variables
+            ),
+            tuple(
+                (o.name, o.sense, num(o.constant), nonzero_terms(o)) for o in self.iter_objectives()
+            ),
             *(
-                tuple((c.name, c.sense, c.rhs, nonzero_terms(c)) for c in constraints)
+                tuple((c.name, c.sense, num(c.rhs), nonzero_terms(c)) for c in constraints)
                 for constraints in (
                     self.linear_constraints,
                     self.quadratic_constraints,
@@ -537,6 +555,11 @@ class BaseOptimizationProblem(ABC):
     @property
     def metadata(self) -> dict[str, object]:
         """Free-form metadata attached to the problem.
+
+        It is meant for plain, JSON-like data: dictionaries with string keys, lists, strings,
+        numbers, booleans and ``None``. Other objects can be stored, but they cannot be
+        serialized, and copies of the problem may share them or copy them in full, e.g., if they
+        refer to the problem itself.
 
         It is stored and restored by :meth:`to_dict` and :meth:`to_json`, so it must be
         JSON-serializable at that point, with strings as keys. It does not take part in ``==``,

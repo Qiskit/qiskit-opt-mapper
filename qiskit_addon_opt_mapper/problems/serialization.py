@@ -74,7 +74,6 @@ module re-exports from ``qiskit_addon_opt_mapper.problems.higher_order_expressio
 
 from __future__ import annotations
 
-import copy
 import io
 import json
 import math
@@ -181,9 +180,10 @@ def _num(value: object, what: str) -> int | float:
     """Returns ``value`` as a plain ``int`` or ``float`` that is finite as a float.
 
     The problems store numbers as floats, so an integer that is too large for a float is rejected
-    like an infinite float. A 0-d array, e.g., the result of ``np.sum``, counts as its element.
+    like an infinite float. A one-element array, e.g., the result of ``np.sum``, counts as its
+    element.
     """
-    if isinstance(value, np.ndarray) and value.ndim == 0:
+    if isinstance(value, np.ndarray) and value.size == 1:
         value = value.item()
     if isinstance(value, bool) or not isinstance(value, int | float | np.integer | np.floating):
         raise OptimizationError(f"{what} must be a number, got {_short_repr(value)}")
@@ -226,6 +226,24 @@ def _check_metadata_keys(value: object, path: str = "metadata") -> None:
     elif isinstance(value, list | tuple):
         for k, item in enumerate(value):
             _check_metadata_keys(item, f"{path}[{k}]")
+
+
+def _validated_metadata(metadata: object) -> dict[str, object]:
+    """Returns a JSON-normalized copy of ``metadata``, raising if it is not JSON-like.
+
+    Both writing and reading check the metadata like this, so that a problem read from a
+    dictionary can be written again.
+    """
+    try:
+        # Round trip through json to validate and to normalize (e.g., tuples become lists). This
+        # also rejects circular references, before the key check below walks the metadata.
+        copied = json.loads(json.dumps(metadata, allow_nan=False))
+    except (TypeError, ValueError, RecursionError) as ex:
+        raise OptimizationError(f"The problem metadata is not JSON-serializable: {ex}") from ex
+    _check_metadata_keys(metadata)
+    if not isinstance(copied, dict):
+        raise OptimizationError(f"The problem metadata must be an object, got {type(metadata)}")
+    return copied
 
 
 def _encode_expressions(element: _Element) -> dict[str, object]:
@@ -306,13 +324,7 @@ def problem_to_dict(problem: BaseOptimizationProblem) -> dict[str, object]:
         OptimizationError: If a number other than a variable bound is not finite, or if the
             metadata is not JSON-serializable, including if it has keys that are not strings.
     """
-    try:
-        # Round trip through json to validate and to normalize (e.g., tuples become lists). This
-        # also rejects circular references, before the key check below walks the metadata.
-        metadata = json.loads(json.dumps(problem.metadata, allow_nan=False))
-    except (TypeError, ValueError, RecursionError) as ex:
-        raise OptimizationError(f"The problem metadata is not JSON-serializable: {ex}") from ex
-    _check_metadata_keys(problem.metadata)
+    metadata = _validated_metadata(problem.metadata)
     return {
         "format": FORMAT,
         "version": SCHEMA_VERSION,
@@ -508,10 +520,17 @@ def _decode_objectives(problem: BaseOptimizationProblem, objectives: list, n: in
     for k, obj in enumerate(objectives):
         where = f"objectives[{k}]"
         parts = _decode_expressions(obj, n, where, "higher_order")
+        name = _get(obj, "name", str, where)
+        # A multi-objective problem would replace an empty name by a generated one, like
+        # variables and constraints do, so it is rejected. A single objective may be unnamed.
+        if problem.is_multi_objective and not name:
+            raise OptimizationError(f"The name of {where} must not be empty")
+        # ``_append_or_set_objective_from_parts`` does not check names, see its docstring.
+        problem._check_name(name, "Objective")
         problem._append_or_set_objective_from_parts(
             _enum(ObjSense, obj, "sense", where),
             constant=_get_number(obj, "constant", where),
-            name=_get(obj, "name", str, where),
+            name=name,
             **parts,
         )
 
@@ -594,8 +613,8 @@ def problem_from_dict(data: dict[str, object], cls: type[_T]) -> _T:
     _decode_objectives(problem, _get(data, "objectives", list, "problem"), n)
     _decode_constraints(problem, data, n)
     problem._status = status
-    # A copy, so that the problem does not share the metadata with ``data``.
-    problem.metadata = copy.deepcopy(metadata)
+    # A validated copy, so that the problem does not share the metadata with ``data``.
+    problem.metadata = _validated_metadata(metadata)
     return problem
 
 

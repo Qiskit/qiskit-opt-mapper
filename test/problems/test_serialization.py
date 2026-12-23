@@ -895,3 +895,60 @@ def test_zero_dimensional_array_rhs_is_serialized_and_hashed():
     restored = OptimizationProblem.from_dict(data)
     assert restored == problem
     assert restored.hash_problem_data() == problem.hash_problem_data()
+
+
+@pytest.mark.parametrize("rhs", [np.array(1.0), np.array([1.0]), np.float64(1.0)])
+def test_numpy_numbers_compare_hash_and_serialize_like_floats(rhs):
+    """Right-hand sides given as numpy values behave like the plain number they hold."""
+    problems = []
+    for value in (rhs, 1.0 + 1e-12):
+        problem = OptimizationProblem()
+        problem.binary_var("a")
+        problem.minimize(linear={"a": 1}, constant=np.float64(2.0))
+        problem.linear_constraint({"a": 1}, "<=", value, "c")
+        problems.append(problem)
+    numpy_problem, float_problem = problems
+    assert numpy_problem.isclose(float_problem)
+    assert numpy_problem != float_problem
+    restored = OptimizationProblem.from_dict(numpy_problem.to_dict())
+    assert restored == numpy_problem
+    assert restored.hash_problem_data() == numpy_problem.hash_problem_data()
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [{"k": threading.Lock()}, {1: 2}, {"x": float("nan")}],
+    ids=["not_json", "int_key", "nan"],
+)
+def test_from_dict_rejects_metadata_that_is_not_json_like(metadata):
+    """Metadata that is read must be JSON-like, so that the problem can be written again."""
+    data = OptimizationProblem().to_dict()
+    data["metadata"] = metadata
+    with pytest.raises(OptimizationError, match="metadata"):
+        OptimizationProblem.from_dict(data)
+
+
+def test_from_dict_normalizes_metadata_like_json():
+    """Tuples in metadata that is read come back as lists, as after a JSON round trip."""
+    data = OptimizationProblem().to_dict()
+    data["metadata"] = {"nested": {"k": (1, 2)}}
+    assert OptimizationProblem.from_dict(data).metadata == {"nested": {"k": [1, 2]}}
+
+
+def test_empty_objective_name_is_rejected_only_with_several_objectives():
+    """A multi-objective problem would rename an empty objective name, a single one does not."""
+    data = _multi().to_dict()
+    data["objectives"][0]["name"] = ""
+    with pytest.raises(OptimizationError, match="must not be empty"):
+        MultiObjectiveProblem.from_dict(data)
+    single = _spin().to_dict()
+    single["objectives"][0]["name"] = ""
+    assert not OptimizationProblem.from_dict(single).objective.name
+
+
+def test_non_printable_objective_name_warns():
+    """Objective names are checked like variable and constraint names."""
+    data = _spin().to_dict()
+    data["objectives"][0]["name"] = "bad\nname"
+    with pytest.warns(UserWarning, match="not printable"):
+        OptimizationProblem.from_dict(data)
